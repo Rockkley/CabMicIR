@@ -54,7 +54,7 @@ bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseRe
             copy.copyFrom (ch, 0, response.audio, ch, 0, response.audio.getNumSamples());
         slots[i]->convolver.loadImpulseResponse (std::move (copy), response.sampleRate,
             response.audio.getNumChannels() == 2 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
-            juce::dsp::Convolution::Trim::no, 0, juce::dsp::Convolution::Normalise::no);
+            juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
         const auto normalisedWeight = totalWeight > 0.0
             ? static_cast<float> (static_cast<double> (response.weight) / totalWeight) : 0.0f;
         slots[i]->targetWeight.store (normalisedWeight, std::memory_order_release);
