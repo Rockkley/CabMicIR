@@ -148,6 +148,18 @@ void CabinetView::paint (juce::Graphics& g)
     g.fillEllipse (mic.x - 30.0f, mic.y + 1.0f, 60.0f, 12.0f);
     drawMicrophone (g, mic);
 
+    // Keep the seven IR targets visible and clickable even when the mic artwork overlaps them.
+    for (int i = 0; i < 7; ++i)
+    {
+        const auto p = slotPoint (i);
+        const auto loaded = slotNames[static_cast<std::size_t> (i)] != "Empty";
+        const auto selected = selectedSlot == i;
+        g.setColour (selected ? gold : (loaded ? juce::Colour (0xffe4e8ed) : juce::Colour (0xff78818b)));
+        g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.5f);
+        g.setColour (juce::Colour (0xff171b20));
+        g.fillEllipse (p.x - 2.5f, p.y - 2.5f, 5.0f, 5.0f);
+    }
+
     g.setColour (text.withAlpha (0.78f));
     g.setFont (juce::Font (11.0f));
     g.drawText ("CABINET  •  TOP / FRONT ISOMETRIC VIEW", getLocalBounds().removeFromTop (22), juce::Justification::centred);
@@ -206,15 +218,8 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
 {
     const auto p = event.position;
     const auto mic = micPoint();
-    const auto micBounds = juce::Rectangle<float> (mic.x - 58.0f, mic.y - 230.0f, 116.0f, 245.0f);
-    if (micBounds.contains (p))
-    {
-        draggingMic = true;
-        dragOffset = mic - p;
-        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-        return;
-    }
 
+    // Give the IR markers priority so a point remains selectable even beneath the mic.
     for (int i = 0; i < 7; ++i)
     {
         if (p.getDistanceFrom (slotPoint (i)) < 18.0f)
@@ -225,6 +230,16 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
             return;
         }
     }
+
+    const auto micBounds = juce::Rectangle<float> (mic.x - 58.0f, mic.y - 230.0f, 116.0f, 245.0f);
+    if (micBounds.contains (p))
+    {
+        draggingMic = true;
+        dragOffset = mic - p;
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        return;
+    }
+
 }
 
 void CabinetView::mouseDrag (const juce::MouseEvent& event)
