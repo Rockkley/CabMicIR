@@ -1,4 +1,5 @@
 #include "CabinetView.h"
+#include "BinaryData.h"
 #include <algorithm>
 #include <cmath>
 
@@ -16,6 +17,15 @@ CabinetView::CabinetView (juce::AudioProcessorValueTreeState& state) : parameter
 {
     slotNames.fill ("Empty");
     slotWeights.fill (0.0f);
+    cabinetImage = juce::ImageFileFormat::loadFrom (BinaryData::amp_dual_speaker_png,
+                                                     BinaryData::amp_dual_speaker_pngSize);
+    micImages[0] = juce::ImageFileFormat::loadFrom (BinaryData::mic_unknown_png, BinaryData::mic_unknown_pngSize);
+    micImages[1] = juce::ImageFileFormat::loadFrom (BinaryData::mic_condenser_stand_png, BinaryData::mic_condenser_stand_pngSize);
+    micImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::mic_dynamic_ball_png, BinaryData::mic_dynamic_ball_pngSize);
+    micImages[3] = juce::ImageFileFormat::loadFrom (BinaryData::mic_large_condenser_png, BinaryData::mic_large_condenser_pngSize);
+    micImages[4] = juce::ImageFileFormat::loadFrom (BinaryData::mic_condenser_stand_png, BinaryData::mic_condenser_stand_pngSize);
+    micImages[5] = juce::ImageFileFormat::loadFrom (BinaryData::mic_condenser_stand_png, BinaryData::mic_condenser_stand_pngSize);
+    micImages[6] = juce::ImageFileFormat::loadFrom (BinaryData::mic_broadcast_png, BinaryData::mic_broadcast_pngSize);
     setMouseCursor (juce::MouseCursor::NormalCursor);
     setWantsKeyboardFocus (false);
 }
@@ -24,7 +34,7 @@ juce::Rectangle<float> CabinetView::cabinetFront() const
 {
     const auto w = static_cast<float> (getWidth());
     const auto h = static_cast<float> (getHeight());
-    return { w * 0.10f, h * 0.10f, w * 0.80f, h * 0.46f };
+    return { w * 0.20f, h * 0.08f, w * 0.60f, h * 0.62f };
 }
 
 juce::Point<float> CabinetView::slotPoint (int slot) const
@@ -40,7 +50,7 @@ juce::Point<float> CabinetView::micPoint() const
     const auto depth = parameters.getRawParameterValue ("micADepthCm")->load();
     const auto front = cabinetFront();
     const auto px = front.getX() + front.getWidth() * x;
-    const auto py = front.getBottom() + 25.0f + depth * 0.78f;
+    const auto py = front.getBottom() + 16.0f + depth * 0.44f;
     return { px, py };
 }
 
@@ -95,65 +105,16 @@ void CabinetView::paint (juce::Graphics& g)
         g.drawLine (centre + (x - centre) * 0.18f, floorTop, x, floorBottom, 1.0f);
     }
 
-    // Cabinet top and side faces, then the front baffle.
-    juce::Path top;
-    top.startNewSubPath (front.getX() + 18.0f, front.getY());
-    top.lineTo (front.getX() + 48.0f, front.getY() - 22.0f);
-    top.lineTo (front.getRight() - 48.0f, front.getY() - 22.0f);
-    top.lineTo (front.getRight() - 18.0f, front.getY());
-    top.closeSubPath();
-    g.setColour (juce::Colour (0xff343a42));
-    g.fillPath (top);
-    g.setColour (edge);
-    g.strokePath (top, juce::PathStrokeType (1.5f));
-
-    juce::Path side;
-    side.startNewSubPath (front.getRight(), front.getY() + 10.0f);
-    side.lineTo (front.getRight() + 22.0f, front.getY() + 28.0f);
-    side.lineTo (front.getRight() + 22.0f, front.getBottom() - 8.0f);
-    side.lineTo (front.getRight(), front.getBottom());
-    side.closeSubPath();
-    g.setColour (juce::Colour (0xff171b20));
-    g.fillPath (side);
-
-    g.setColour (juce::Colour (0xff272d34));
-    g.fillRoundedRectangle (front, 10.0f);
-    g.setColour (juce::Colour (0xff6d7681));
-    g.drawRoundedRectangle (front, 10.0f, 2.0f);
-
-    // Grille cloth.
-    auto grille = front.reduced (12.0f);
-    g.setColour (juce::Colour (0xff15191e));
-    g.fillRoundedRectangle (grille, 6.0f);
-    g.setColour (juce::Colour (0xff353c45));
-    for (float x = grille.getX() + 4.0f; x < grille.getRight(); x += 6.0f)
-        g.drawLine (x, grille.getY() + 3.0f, x, grille.getBottom() - 3.0f, 0.35f);
-    for (float y = grille.getY() + 4.0f; y < grille.getBottom(); y += 6.0f)
-        g.drawLine (grille.getX() + 3.0f, y, grille.getRight() - 3.0f, y, 0.35f);
-
-    // Two large speaker cones, viewed slightly from above.
-    const auto speakerY = front.getY() + front.getHeight() * 0.49f;
-    const auto speakerRadius = juce::jmin (front.getHeight() * 0.36f, front.getWidth() * 0.205f);
-    for (int i = 0; i < 2; ++i)
+    // Generated dual-speaker cabinet artwork is embedded in the plugin binary.
+    if (cabinetImage.isValid())
+        g.drawImage (cabinetImage, front.getX(), front.getY(), front.getWidth(), front.getHeight(),
+                     0, 0, cabinetImage.getWidth(), cabinetImage.getHeight());
+    else
     {
-        const auto cx = front.getX() + front.getWidth() * (i == 0 ? 0.29f : 0.71f);
-        const auto speaker = juce::Rectangle<float> (cx - speakerRadius, speakerY - speakerRadius,
-                                                      speakerRadius * 2.0f, speakerRadius * 2.0f);
-        g.setColour (juce::Colour (0xff090c10));
-        g.fillEllipse (speaker.expanded (5.0f));
-        g.setColour (juce::Colour (0xff5d6670));
-        g.drawEllipse (speaker.expanded (5.0f), 3.0f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff434a53), speaker.getCentreX(), speaker.getY(),
-                                                  juce::Colour (0xff171b20), speaker.getCentreX(), speaker.getBottom(), false));
-        g.fillEllipse (speaker);
-        g.setColour (juce::Colour (0xff6d7782));
-        g.drawEllipse (speaker, 2.0f);
-        g.setColour (juce::Colour (0xff242a31));
-        g.fillEllipse (speaker.reduced (speakerRadius * 0.24f));
-        g.setColour (juce::Colour (0xff77818c));
-        g.drawEllipse (speaker.reduced (speakerRadius * 0.24f), 1.0f);
-        g.setColour (juce::Colour (0xff11151a));
-        g.fillEllipse (speaker.withSizeKeepingCentre (speakerRadius * 0.38f, speakerRadius * 0.38f));
+        g.setColour (panel);
+        g.fillRoundedRectangle (front, 10.0f);
+        g.setColour (edge);
+        g.drawRoundedRectangle (front, 10.0f, 2.0f);
     }
 
     // Seven selectable IR positions across the cabinet face.
@@ -181,17 +142,10 @@ void CabinetView::paint (juce::Graphics& g)
         g.drawText (juce::String (i + 1), juce::Rectangle<float> (p.x - 8.0f, p.y + 10.0f, 16.0f, 13.0f), juce::Justification::centred);
     }
 
-    // Selected microphone shadow and stand.
+    // The selected microphone artwork contains its own stand and weighted base.
     const auto mic = micPoint();
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillEllipse (mic.x - 27.0f, mic.y + 2.0f, 54.0f, 12.0f);
-    g.setColour (juce::Colour (0xff8d969f));
-    g.drawLine (mic.x, mic.y - 3.0f, mic.x, mic.y + 45.0f, 3.0f);
-    g.drawLine (mic.x, mic.y + 45.0f, mic.x - 28.0f, mic.y + 59.0f, 3.0f);
-    g.drawLine (mic.x, mic.y + 45.0f, mic.x + 28.0f, mic.y + 59.0f, 3.0f);
-    g.drawLine (mic.x, mic.y + 45.0f, mic.x, mic.y + 64.0f, 3.0f);
-    g.setColour (juce::Colour (0xffc0c7cf));
-    g.fillEllipse (mic.x - 5.0f, mic.y + 41.0f, 10.0f, 10.0f);
+    g.setColour (juce::Colours::black.withAlpha (0.32f));
+    g.fillEllipse (mic.x - 30.0f, mic.y + 1.0f, 60.0f, 12.0f);
     drawMicrophone (g, mic);
 
     g.setColour (text.withAlpha (0.78f));
@@ -201,6 +155,17 @@ void CabinetView::paint (juce::Graphics& g)
 
 void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) const
 {
+    const auto index = static_cast<std::size_t> (juce::jlimit (0, 6, micModel));
+    const auto& image = micImages[index];
+    if (image.isValid())
+    {
+        const auto height = juce::jmin (getHeight() * 0.50f, 224.0f);
+        const auto width = height * static_cast<float> (image.getWidth()) / static_cast<float> (image.getHeight());
+        g.drawImage (image, anchor.x - width * 0.5f, anchor.y - height, width, height,
+                     0, 0, image.getWidth(), image.getHeight());
+        return;
+    }
+
     const auto bodyW = micModel == 2 ? 25.0f : (micModel == 5 ? 32.0f : 20.0f);
     const auto bodyH = micModel == 3 ? 52.0f : (micModel == 6 ? 40.0f : 43.0f);
     const auto x = anchor.x - bodyW * 0.5f;
@@ -209,29 +174,6 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) 
     g.fillRoundedRectangle (x, y, bodyW, bodyH, micModel == 2 ? bodyW * 0.48f : 5.0f);
     g.setColour (juce::Colour (0xffd7dce2));
     g.drawRoundedRectangle (x, y, bodyW, bodyH, micModel == 2 ? bodyW * 0.48f : 5.0f, 1.2f);
-
-    const auto grilleH = micModel == 5 ? 16.0f : (micModel == 6 ? 22.0f : 15.0f);
-    g.setColour (juce::Colour (0xff252b32));
-    g.fillRoundedRectangle (x + 2.0f, y + 2.0f, bodyW - 4.0f, grilleH, 4.0f);
-    g.setColour (juce::Colour (0xffb8c0c9));
-    for (int line = 0; line < 5; ++line)
-    {
-        const auto yy = y + 4.0f + static_cast<float> (line) * (grilleH - 7.0f) / 4.0f;
-        g.drawLine (x + 4.0f, yy, x + bodyW - 4.0f, yy, 0.7f);
-    }
-
-    if (micModel == 5) // ribbon mic: broad rectangular body and side frame
-    {
-        g.setColour (gold.withAlpha (0.7f));
-        g.drawRoundedRectangle (x - 4.0f, y - 4.0f, bodyW + 8.0f, bodyH + 8.0f, 4.0f, 1.2f);
-    }
-    if (micModel == 3 || micModel == 4) // condenser shock mount
-    {
-        g.setColour (juce::Colour (0xffc3cbd4));
-        g.drawEllipse (x - 7.0f, y + bodyH * 0.54f, bodyW + 14.0f, bodyH * 0.48f, 1.3f);
-        g.drawLine (anchor.x - 10.0f, y + bodyH * 0.63f, anchor.x + 10.0f, y + bodyH * 0.87f, 1.0f);
-        g.drawLine (anchor.x + 10.0f, y + bodyH * 0.63f, anchor.x - 10.0f, y + bodyH * 0.87f, 1.0f);
-    }
     if (micModel == 0)
     {
         g.setColour (juce::Colours::white);
