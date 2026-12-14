@@ -24,7 +24,7 @@ CabinetView::CabinetView (juce::AudioProcessorValueTreeState& state) : parameter
     micImages[2] = juce::ImageFileFormat::loadFrom (BinaryData::mic_dynamic_ball_png, BinaryData::mic_dynamic_ball_pngSize);
     micImages[3] = juce::ImageFileFormat::loadFrom (BinaryData::mic_large_condenser_png, BinaryData::mic_large_condenser_pngSize);
     micImages[4] = juce::ImageFileFormat::loadFrom (BinaryData::mic_condenser_stand_png, BinaryData::mic_condenser_stand_pngSize);
-    micImages[5] = juce::ImageFileFormat::loadFrom (BinaryData::mic_condenser_stand_png, BinaryData::mic_condenser_stand_pngSize);
+    micImages[5] = juce::Image(); // Ribbon archetype is drawn as a broad, unbranded silhouette.
     micImages[6] = juce::ImageFileFormat::loadFrom (BinaryData::mic_broadcast_png, BinaryData::mic_broadcast_pngSize);
     setMouseCursor (juce::MouseCursor::NormalCursor);
     setWantsKeyboardFocus (false);
@@ -178,14 +178,35 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) 
         return;
     }
 
-    const auto bodyW = micModel == 2 ? 25.0f : (micModel == 5 ? 32.0f : 20.0f);
-    const auto bodyH = micModel == 3 ? 52.0f : (micModel == 6 ? 40.0f : 43.0f);
+    const auto bodyW = micModel == 5 ? 38.0f : (micModel == 2 ? 25.0f : (micModel == 4 ? 15.0f : 20.0f));
+    const auto bodyH = micModel == 5 ? 66.0f : (micModel == 4 ? 58.0f : 46.0f);
     const auto x = anchor.x - bodyW * 0.5f;
     const auto y = anchor.y - bodyH - 8.0f;
     g.setColour (juce::Colour (0xff9ca6b0));
     g.fillRoundedRectangle (x, y, bodyW, bodyH, micModel == 2 ? bodyW * 0.48f : 5.0f);
     g.setColour (juce::Colour (0xffd7dce2));
     g.drawRoundedRectangle (x, y, bodyW, bodyH, micModel == 2 ? bodyW * 0.48f : 5.0f, 1.2f);
+
+    const auto grilleHeight = micModel == 5 ? 42.0f : 16.0f;
+    g.setColour (juce::Colour (0xff252b32));
+    g.fillRoundedRectangle (x + 2.0f, y + 2.0f, bodyW - 4.0f, grilleHeight, 4.0f);
+    g.setColour (juce::Colour (0xffc2cbd4));
+    for (int line = 0; line < (micModel == 5 ? 8 : 5); ++line)
+    {
+        const auto count = micModel == 5 ? 8.0f : 5.0f;
+        const auto yy = y + 4.0f + static_cast<float> (line) * (grilleHeight - 7.0f) / (count - 1.0f);
+        g.drawLine (x + 4.0f, yy, x + bodyW - 4.0f, yy, 0.7f);
+    }
+    if (micModel == 5)
+    {
+        g.setColour (gold.withAlpha (0.8f));
+        g.drawRoundedRectangle (x - 6.0f, y - 6.0f, bodyW + 12.0f, bodyH + 12.0f, 4.0f, 1.5f);
+    }
+    if (micModel == 4)
+    {
+        g.setColour (juce::Colour (0xffc3cbd4));
+        g.drawEllipse (x - 6.0f, y + bodyH * 0.55f, bodyW + 12.0f, bodyH * 0.48f, 1.2f);
+    }
     if (micModel == 0)
     {
         g.setColour (juce::Colours::white);
