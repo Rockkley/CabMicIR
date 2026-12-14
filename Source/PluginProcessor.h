@@ -1,0 +1,114 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+
+#include "ConvolutionEngine.h"
+#include "FractionalDelay.h"
+
+#include <array>
+#include <atomic>
+#include <mutex>
+#include <vector>
+
+class CabMicIRAudioProcessor final : public juce::AudioProcessor
+{
+public:
+    static constexpr int microphoneCount = 2;
+
+    CabMicIRAudioProcessor();
+    ~CabMicIRAudioProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock) override;
+    void releaseResources() override;
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlock (juce::AudioBuffer<double>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return JucePlugin_Name; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 10.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destinationData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    /**
+        Replace the IR blend for one microphone. Call from the message/control
+        thread, never from processBlock(). An empty vector clears that mic.
+    */
+    bool setMicImpulseResponses (int microphoneIndex,
+                                 const std::vector<cabmicir::WeightedImpulseResponse>& responses);
+    /** Clear one mic's IR set from a control/message thread. */
+    void clearMicImpulseResponses (int microphoneIndex) noexcept;
+    bool hasMicImpulseResponses (int microphoneIndex) const noexcept;
+    void setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights) noexcept;
+    void setMicIRFilePaths (int microphoneIndex, const std::vector<juce::String>& paths);
+    std::vector<juce::String> getMicIRFilePaths (int microphoneIndex) const;
+
+    juce::AudioProcessorValueTreeState parameters;
+
+private:
+    struct MicParameterPointers
+    {
+        std::atomic<float>* enabled = nullptr;
+        std::atomic<float>* x = nullptr;
+        std::atomic<float>* y = nullptr;
+        std::atomic<float>* depthCm = nullptr;
+        std::atomic<float>* gainDb = nullptr;
+        std::atomic<float>* pan = nullptr;
+        std::atomic<float>* polarity = nullptr;
+        std::atomic<float>* delayMs = nullptr;
+        std::atomic<float>* useDepthDelay = nullptr;
+    };
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    void cacheParameterPointers();
+    void processFloatChunk (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
+    static float readParameter (const std::atomic<float>* parameter, float fallback = 0.0f) noexcept;
+
+    static constexpr int currentStateVersion = 2;
+    std::array<std::unique_ptr<cabmicir::ConvolutionEngine>, microphoneCount> convolutionEngines;
+    std::array<cabmicir::FractionalDelay, microphoneCount> fractionalDelays;
+    std::array<std::atomic<bool>, microphoneCount> micHasIR {};
+    std::array<std::atomic<bool>, microphoneCount> micDelayResetRequested {};
+    std::array<std::atomic<bool>, microphoneCount> micEngineResetRequested {};
+    std::array<std::vector<cabmicir::WeightedImpulseResponse>, microphoneCount> loadedImpulseResponses;
+    std::array<std::vector<juce::String>, microphoneCount> savedIRFilePaths;
+    mutable std::mutex impulseResponseMutex;
+    std::array<juce::AudioBuffer<float>, microphoneCount> micScratchBuffers;
+    juce::AudioBuffer<float> dryScratchBuffer;
+    juce::AudioBuffer<float> wetScratchBuffer;
+    juce::AudioBuffer<float> doublePrecisionScratch;
+
+    std::array<MicParameterPointers, microphoneCount> micParameterPointers {};
+    std::atomic<float>* bypassParameter = nullptr;
+    std::atomic<float>* dryWetParameter = nullptr;
+    std::atomic<float>* outputGainParameter = nullptr;
+
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
+    std::array<juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>, microphoneCount> micGainSmoothers;
+    std::array<juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear>, microphoneCount> micPanSmoothers;
+
+    double currentSampleRate = 44100.0;
+    int maximumBlockSize = 512;
+    int preparedInputChannels = 2;
+    int preparedOutputChannels = 2;
+    std::array<bool, microphoneCount> micWasActiveOnAudioThread {};
+    bool wasBypassedOnAudioThread = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CabMicIRAudioProcessor)
+};
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
