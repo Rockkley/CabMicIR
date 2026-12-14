@@ -50,7 +50,7 @@ juce::Point<float> CabinetView::micPoint() const
     const auto depth = parameters.getRawParameterValue ("micADepthCm")->load();
     const auto front = cabinetFront();
     const auto px = front.getX() + front.getWidth() * x;
-    const auto py = front.getBottom() + 16.0f + depth * 0.44f;
+    const auto py = front.getBottom() + 16.0f + depth * 0.85f;
     return { px, py };
 }
 
@@ -208,7 +208,7 @@ void CabinetView::updateMicFromPoint (juce::Point<float> point)
 {
     const auto front = cabinetFront();
     const auto x = juce::jlimit (0.0f, 100.0f, (point.x - front.getX()) / front.getWidth() * 100.0f);
-    const auto depth = juce::jlimit (0.0f, 100.0f, (point.y - front.getBottom() - 16.0f) / 0.44f);
+    const auto depth = juce::jlimit (0.0f, 100.0f, (point.y - front.getBottom() - 16.0f) / 0.85f);
     setParameter ("micAX", x);
     setParameter ("micADepthCm", depth);
     repaint();
