@@ -1,0 +1,132 @@
+#include "ConvolutionEngine.h"
+#include <algorithm>
+#include <cmath>
+namespace cabmicir {
+struct ConvolutionEngine::Slot {
+    juce::dsp::Convolution convolver;
+    juce::AudioBuffer<float> work;
+    std::atomic<float> targetWeight { 0.0f };
+    float currentWeight = 0.0f;
+};
+ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
+ConvolutionEngine::~ConvolutionEngine() = default;
+void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int channels, double crossfadeTimeMs)
+{
+    currentSampleRate = std::max (1.0, sampleRate);
+    preparedChannels = juce::jlimit (1, 2, channels);
+    preparedBlockSize = std::max (1, maximumBlockSize);
+    const auto rampSamples = std::max (1.0, currentSampleRate * crossfadeTimeMs * 0.001);
+    smoothingCoefficient = 1.0 - std::exp (-1.0 / rampSamples);
+    wetAccumulator.setSize (preparedChannels, preparedBlockSize);
+    dryCopy.setSize (preparedChannels, preparedBlockSize);
+    juce::dsp::ProcessSpec spec { currentSampleRate, static_cast<juce::uint32> (preparedBlockSize), static_cast<juce::uint32> (preparedChannels) };
+    for (auto& slot : slots) {
+        slot->convolver.prepare (spec); slot->work.setSize (preparedChannels, preparedBlockSize);
+        slot->convolver.reset(); slot->currentWeight = 0.0f;
+        slot->targetWeight.store (0.0f, std::memory_order_relaxed);
+    }
+    currentWet = targetWet.load (std::memory_order_relaxed);
+}
+void ConvolutionEngine::reset() noexcept
+{
+    for (auto& slot : slots) { slot->convolver.reset(); slot->work.clear(); slot->currentWeight = 0.0f; }
+    wetAccumulator.clear(); dryCopy.clear();
+}
+bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
+{
+    if (responses.size() > maximumSimultaneousIRs) return false;
+    double totalWeight = 0.0;
+    for (const auto& response : responses) {
+        if (response.audio.getNumSamples() <= 0 || response.audio.getNumChannels() < 1
+            || response.audio.getNumChannels() > 2 || ! std::isfinite (response.sampleRate)
+            || response.sampleRate <= 0.0 || ! std::isfinite (response.weight) || response.weight < 0.0f)
+            return false;
+        totalWeight += response.weight;
+    }
+    if (! responses.empty() && (! std::isfinite (totalWeight) || totalWeight <= 0.0))
+        return false;
+
+    for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release);
+    for (std::size_t i = 0; i < responses.size(); ++i) {
+        const auto& response = responses[i];
+        juce::AudioBuffer<float> copy (response.audio.getNumChannels(), response.audio.getNumSamples());
+        for (int ch = 0; ch < response.audio.getNumChannels(); ++ch)
+            copy.copyFrom (ch, 0, response.audio, ch, 0, response.audio.getNumSamples());
+        slots[i]->convolver.loadImpulseResponse (std::move (copy), response.sampleRate,
+            response.audio.getNumChannels() == 2 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+            juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::no);
+        const auto normalisedWeight = totalWeight > 0.0
+            ? static_cast<float> (static_cast<double> (response.weight) / totalWeight) : 0.0f;
+        slots[i]->targetWeight.store (normalisedWeight, std::memory_order_release);
+    }
+    return true;
+}
+void ConvolutionEngine::setTargetWeights (const std::vector<float>& weights) noexcept
+{
+    const auto count = std::min (weights.size(), slots.size());
+    double sum = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+        if (std::isfinite (weights[i]) && weights[i] > 0.0f)
+            sum += static_cast<double> (weights[i]);
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        const auto valid = i < count && std::isfinite (weights[i]) && weights[i] > 0.0f;
+        const auto value = valid && sum > 0.0
+            ? static_cast<float> (static_cast<double> (weights[i]) / sum) : 0.0f;
+        slots[i]->targetWeight.store (value, std::memory_order_release);
+    }
+}
+void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
+void ConvolutionEngine::setDryWet (float wet) noexcept { targetWet.store (juce::jlimit (0.0f, 1.0f, wet), std::memory_order_release); }
+void ConvolutionEngine::setBypassed (bool shouldBypass) noexcept { bypassed.store (shouldBypass, std::memory_order_release); }
+void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer) noexcept
+{
+    process (buffer, buffer.getNumSamples());
+}
+void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requestedSamples) noexcept
+{
+    const auto channels = std::min (preparedChannels, buffer.getNumChannels());
+    const auto samples = std::min ({ preparedBlockSize, buffer.getNumSamples(), std::max (0, requestedSamples) });
+    if (channels <= 0 || samples <= 0 || bypassed.load (std::memory_order_acquire)) return;
+    for (int ch = 0; ch < channels; ++ch)
+        dryCopy.copyFrom (ch, 0, buffer, ch, 0, samples);
+    wetAccumulator.clear (0, samples);
+    for (auto& slot : slots) {
+        const auto target = slot->targetWeight.load (std::memory_order_acquire);
+        if (target <= 0.0f && slot->currentWeight <= 0.0f) continue;
+        slot->work.clear (0, samples);
+        for (int ch = 0; ch < channels; ++ch) slot->work.copyFrom (ch, 0, buffer, ch, 0, samples);
+        juce::dsp::AudioBlock<float> block (slot->work);
+        auto activeBlock = block.getSubBlock (0, static_cast<std::size_t> (samples));
+        juce::dsp::ProcessContextReplacing<float> context (activeBlock);
+        slot->convolver.process (context);
+        auto* const* source = slot->work.getArrayOfReadPointers();
+        auto* const* destination = wetAccumulator.getArrayOfWritePointers();
+        auto weight = slot->currentWeight;
+        for (int s = 0; s < samples; ++s) {
+            weight += (target - weight) * static_cast<float> (smoothingCoefficient);
+            for (int ch = 0; ch < channels; ++ch) destination[ch][s] += source[ch][s] * weight;
+        }
+        if (std::abs (target - weight) < 1.0e-6f)
+            weight = target;
+        slot->currentWeight = weight;
+    }
+    auto wet = currentWet;
+    const auto wetTarget = targetWet.load (std::memory_order_acquire);
+    auto* const* dry = dryCopy.getArrayOfReadPointers();
+    auto* const* processed = wetAccumulator.getArrayOfReadPointers();
+    for (int s = 0; s < samples; ++s) {
+        wet += (wetTarget - wet) * static_cast<float> (smoothingCoefficient);
+        const auto dryGain = 1.0f - wet;
+        for (int ch = 0; ch < channels; ++ch) buffer.setSample (ch, s, dry[ch][s] * dryGain + processed[ch][s] * wet);
+    }
+    if (std::abs (wetTarget - wet) < 1.0e-6f)
+        wet = wetTarget;
+    currentWet = wet;
+}
+double ConvolutionEngine::depthToDelayMs (double deltaY, double yUnitsPerMeter, double manualTrimMs) noexcept
+{
+    if (! std::isfinite (deltaY) || ! std::isfinite (yUnitsPerMeter) || yUnitsPerMeter <= 0.0 || ! std::isfinite (manualTrimMs)) return manualTrimMs;
+    return (deltaY / yUnitsPerMeter) / 343.0 * 1000.0 + manualTrimMs;
+}
+} // namespace cabmicir

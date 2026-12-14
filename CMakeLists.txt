@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 project(CabMicIR VERSION 0.1.0 LANGUAGES C CXX)
 
+# Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -10,6 +11,8 @@ option(CABMICIR_BUILD_PLUGIN "Build the JUCE VST3/AU/Standalone plugin" ON)
 
 if(CABMICIR_BUILD_PLUGIN)
     include(FetchContent)
+
+    # Pin JUCE to a stable release. Do not track master/develop in reproducible builds.
     set(JUCE_BUILD_EXTRAS OFF CACHE BOOL "Disable JUCE extras" FORCE)
     set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "Disable JUCE examples" FORCE)
     set(JUCE_ENABLE_MODULE_SOURCE_GROUPS ON)
@@ -22,10 +25,21 @@ if(CABMICIR_BUILD_PLUGIN)
     )
     FetchContent_MakeAvailable(JUCE)
 
+    # AU is an Apple-only format. The plugin itself remains a single JUCE target.
     set(CABMICIR_FORMATS VST3 Standalone)
     if(APPLE)
         list(APPEND CABMICIR_FORMATS AU)
     endif()
+
+    juce_add_binary_data(CabMicIRAssets
+        SOURCES
+            Assets/amp_dual_speaker.png
+            Assets/mic_broadcast.png
+            Assets/mic_condenser_stand.png
+            Assets/mic_dynamic_ball.png
+            Assets/mic_large_condenser.png
+            Assets/mic_unknown.png
+    )
 
     juce_add_plugin(CabMicIR
         COMPANY_NAME                "CabMicIR"
@@ -46,32 +60,56 @@ if(CABMICIR_BUILD_PLUGIN)
     )
 
     juce_generate_juce_header(CabMicIR)
-    target_sources(CabMicIR PRIVATE
-        Source/PluginProcessor.cpp Source/PluginProcessor.h
-        Source/PluginEditor.cpp Source/PluginEditor.h
-        Source/IRLibrary.cpp Source/IRLibrary.h
-        Source/PositionInterpolator.cpp Source/PositionInterpolator.h
-        Source/ConvolutionEngine.cpp Source/ConvolutionEngine.h
-        Source/FractionalDelay.cpp Source/FractionalDelay.h
-        Source/GUI/CabinetView.cpp Source/GUI/CabinetView.h
+
+    target_sources(CabMicIR
+        PRIVATE
+            Source/PluginProcessor.cpp
+            Source/PluginProcessor.h
+            Source/PluginEditor.cpp
+            Source/PluginEditor.h
+            Source/IRLibrary.cpp
+            Source/IRLibrary.h
+            Source/PositionInterpolator.cpp
+            Source/PositionInterpolator.h
+            Source/ConvolutionEngine.cpp
+            Source/ConvolutionEngine.h
+            Source/FractionalDelay.cpp
+            Source/FractionalDelay.h
+            Source/GUI/CabinetView.cpp
+            Source/GUI/CabinetView.h
     )
-    target_compile_definitions(CabMicIR PUBLIC
-        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
+
+    target_compile_definitions(CabMicIR
+        PUBLIC
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0
     )
+
     target_link_libraries(CabMicIR
-        PRIVATE juce::juce_audio_utils juce::juce_dsp
-        PUBLIC juce::juce_recommended_config_flags
-               juce::juce_recommended_lto_flags
-               juce::juce_recommended_warning_flags
+        PRIVATE
+            CabMicIRAssets
+            juce::juce_audio_utils
+            juce::juce_dsp
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags
     )
+
     if(MSVC)
         target_compile_options(CabMicIR PRIVATE /W4 /permissive-)
     else()
         target_compile_options(CabMicIR PRIVATE -Wall -Wextra -Wpedantic)
     endif()
+
+    # Place the main target in a predictable IDE folder. JUCE creates format-specific
+    # build targets internally from this one juce_add_plugin() declaration.
     set_target_properties(CabMicIR PROPERTIES FOLDER "CabMicIR")
 endif()
 
+# The plugin remains a single juce_add_plugin() target. This optional plain-C++
+# executable is only a test runner and has no plugin format or JUCE dependency.
 include(CTest)
 if(BUILD_TESTING)
     add_executable(CabMicIRPositioningTests

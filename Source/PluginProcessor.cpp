@@ -1,0 +1,549 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+constexpr float minimumMicGainDb = -60.0f;
+constexpr float maximumMicGainDb = 12.0f;
+constexpr float maximumManualDelayMs = 20.0f;
+constexpr double maximumDepthDelayMs = 30.0;
+
+juce::String micParameterId (int microphoneIndex, const juce::String& suffix)
+{
+    const auto prefix = microphoneIndex == 0 ? "micA" : "micB";
+    return juce::String (prefix) + suffix;
+}
+
+void addMicParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layout,
+                       int microphoneIndex,
+                       bool enabledByDefault)
+{
+    const auto prefix = microphoneIndex == 0 ? "Mic A " : "Mic B ";
+    const auto id = [microphoneIndex] (const juce::String& suffix)
+    {
+        return juce::ParameterID { micParameterId (microphoneIndex, suffix), 1 };
+    };
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        id ("Enabled"), juce::String (prefix) + "Enabled", enabledByDefault));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("X"), juce::String (prefix) + "X Position", juce::NormalisableRange<float> (0.0f, 100.0f, 0.01f), 50.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("Y"), juce::String (prefix) + "Y Position", juce::NormalisableRange<float> (0.0f, 100.0f, 0.01f), 50.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("DepthCm"), juce::String (prefix) + "Depth", juce::NormalisableRange<float> (0.0f, 100.0f, 0.01f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("GainDb"), juce::String (prefix) + "Gain", juce::NormalisableRange<float> (minimumMicGainDb, maximumMicGainDb, 0.01f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("Pan"), juce::String (prefix) + "Pan", juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        id ("Polarity"), juce::String (prefix) + "Invert Polarity", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        id ("DelayMs"), juce::String (prefix) + "Delay", juce::NormalisableRange<float> (0.0f, maximumManualDelayMs, 0.001f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        id ("UseDepthDelay"), juce::String (prefix) + "Use Depth Delay", true));
+}
+}
+
+CabMicIRAudioProcessor::CabMicIRAudioProcessor()
+    : juce::AudioProcessor (BusesProperties()
+                                .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                                .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      parameters (*this, nullptr, "CabMicIRState", createParameterLayout())
+{
+    for (auto& engine : convolutionEngines)
+        engine = std::make_unique<cabmicir::ConvolutionEngine>();
+
+    cacheParameterPointers();
+
+    dryWetSmoother.setCurrentAndTargetValue (1.0f);
+    outputGainSmoother.setCurrentAndTargetValue (1.0f);
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        micGainSmoothers[static_cast<std::size_t> (i)].setCurrentAndTargetValue (1.0f);
+        micPanSmoothers[static_cast<std::size_t> (i)].setCurrentAndTargetValue (0.0f);
+    }
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout
+CabMicIRAudioProcessor::createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "bypass", 1 }, "Bypass", false));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "dryWet", 1 }, "Dry / Wet",
+        juce::NormalisableRange<float> (0.0f, 100.0f, 0.01f), 100.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "outputGainDb", 1 }, "Output Gain",
+        juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
+
+    addMicParameters (layout, 0, true);
+    addMicParameters (layout, 1, false);
+    return layout;
+}
+
+void CabMicIRAudioProcessor::cacheParameterPointers()
+{
+    bypassParameter = parameters.getRawParameterValue ("bypass");
+    dryWetParameter = parameters.getRawParameterValue ("dryWet");
+    outputGainParameter = parameters.getRawParameterValue ("outputGainDb");
+
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        auto& cache = micParameterPointers[static_cast<std::size_t> (i)];
+        cache.enabled = parameters.getRawParameterValue (micParameterId (i, "Enabled"));
+        cache.x = parameters.getRawParameterValue (micParameterId (i, "X"));
+        cache.y = parameters.getRawParameterValue (micParameterId (i, "Y"));
+        cache.depthCm = parameters.getRawParameterValue (micParameterId (i, "DepthCm"));
+        cache.gainDb = parameters.getRawParameterValue (micParameterId (i, "GainDb"));
+        cache.pan = parameters.getRawParameterValue (micParameterId (i, "Pan"));
+        cache.polarity = parameters.getRawParameterValue (micParameterId (i, "Polarity"));
+        cache.delayMs = parameters.getRawParameterValue (micParameterId (i, "DelayMs"));
+        cache.useDepthDelay = parameters.getRawParameterValue (micParameterId (i, "UseDepthDelay"));
+    }
+}
+
+float CabMicIRAudioProcessor::readParameter (const std::atomic<float>* parameter, float fallback) noexcept
+{
+    return parameter != nullptr ? parameter->load (std::memory_order_relaxed) : fallback;
+}
+
+void CabMicIRAudioProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
+{
+    currentSampleRate = std::max (1.0, sampleRate);
+    maximumBlockSize = std::max (1, maximumExpectedSamplesPerBlock);
+    preparedInputChannels = juce::jlimit (1, 2, getTotalNumInputChannels());
+    preparedOutputChannels = juce::jlimit (1, 2, getTotalNumOutputChannels());
+
+    dryScratchBuffer.setSize (preparedOutputChannels, maximumBlockSize, false, false, true);
+    wetScratchBuffer.setSize (preparedOutputChannels, maximumBlockSize, false, false, true);
+    doublePrecisionScratch.setSize (preparedOutputChannels, maximumBlockSize, false, false, true);
+
+    {
+        const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+        for (int i = 0; i < microphoneCount; ++i)
+        {
+            const auto index = static_cast<std::size_t> (i);
+            micScratchBuffers[index].setSize (preparedOutputChannels, maximumBlockSize, false, false, true);
+            convolutionEngines[index]->prepare (currentSampleRate, maximumBlockSize, preparedOutputChannels, 50.0);
+            convolutionEngines[index]->setDryWet (1.0f);
+            fractionalDelays[index].prepare (currentSampleRate, preparedOutputChannels,
+                                             maximumDepthDelayMs + maximumManualDelayMs, 20.0);
+
+            const auto& cachedResponses = loadedImpulseResponses[index];
+            const auto restored = ! cachedResponses.empty()
+                && convolutionEngines[index]->setImpulseResponses (cachedResponses);
+            micHasIR[index].store (restored, std::memory_order_release);
+            micDelayResetRequested[index].store (true, std::memory_order_release);
+            micEngineResetRequested[index].store (false, std::memory_order_release);
+        }
+    }
+
+    const auto rampSeconds = 0.02;
+    dryWetSmoother.reset (currentSampleRate, rampSeconds);
+    outputGainSmoother.reset (currentSampleRate, rampSeconds);
+    dryWetSmoother.setCurrentAndTargetValue (readParameter (dryWetParameter, 100.0f) * 0.01f);
+    outputGainSmoother.setCurrentAndTargetValue (
+        juce::Decibels::decibelsToGain (readParameter (outputGainParameter, 0.0f)));
+
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        const auto index = static_cast<std::size_t> (i);
+        const auto& cache = micParameterPointers[index];
+        auto& gain = micGainSmoothers[index];
+        auto& pan = micPanSmoothers[index];
+        const auto polarity = readParameter (cache.polarity, 0.0f) >= 0.5f ? -1.0f : 1.0f;
+        gain.reset (currentSampleRate, rampSeconds);
+        pan.reset (currentSampleRate, rampSeconds);
+        gain.setCurrentAndTargetValue (
+            juce::Decibels::decibelsToGain (readParameter (cache.gainDb, 0.0f)) * polarity);
+        pan.setCurrentAndTargetValue (juce::jlimit (-1.0f, 1.0f, readParameter (cache.pan, 0.0f)));
+    }
+}
+
+void CabMicIRAudioProcessor::releaseResources()
+{
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        const auto index = static_cast<std::size_t> (i);
+        convolutionEngines[index]->reset();
+        fractionalDelays[index].reset();
+        micWasActiveOnAudioThread[index] = false;
+        wasBypassedOnAudioThread = false;
+    }
+}
+
+bool CabMicIRAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto inputChannels = layouts.getMainInputChannelSet();
+    const auto outputChannels = layouts.getMainOutputChannelSet();
+
+    // Guitar cabinets commonly receive mono guitar input and produce stereo output.
+    if (inputChannels == juce::AudioChannelSet::mono())
+        return outputChannels == juce::AudioChannelSet::mono()
+            || outputChannels == juce::AudioChannelSet::stereo();
+
+    return inputChannels == juce::AudioChannelSet::stereo()
+        && outputChannels == juce::AudioChannelSet::stereo();
+}
+
+bool CabMicIRAudioProcessor::setMicImpulseResponses (
+    int microphoneIndex, const std::vector<cabmicir::WeightedImpulseResponse>& responses)
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return false;
+
+    const auto index = static_cast<std::size_t> (microphoneIndex);
+    if (responses.empty())
+    {
+        clearMicImpulseResponses (microphoneIndex);
+        return true;
+    }
+
+    if (responses.size() > cabmicir::ConvolutionEngine::maximumSimultaneousIRs)
+        return false;
+
+    double totalWeight = 0.0;
+    for (const auto& response : responses)
+    {
+        if (! std::isfinite (response.weight) || response.weight < 0.0f
+            || ! std::isfinite (response.sampleRate) || response.sampleRate <= 0.0
+            || response.audio.getNumSamples() <= 0
+            || response.audio.getNumChannels() < 1 || response.audio.getNumChannels() > 2)
+            return false;
+        totalWeight += response.weight;
+    }
+
+    if (! std::isfinite (totalWeight) || totalWeight <= 0.0)
+        return false;
+
+    // Keep an owned copy so JUCE can rebuild its convolution state after a
+    // sample-rate or bus-layout change. Buffer copies are made off the audio thread.
+    std::vector<cabmicir::WeightedImpulseResponse> cached;
+    cached.reserve (responses.size());
+    for (const auto& response : responses)
+    {
+        cabmicir::WeightedImpulseResponse copy;
+        copy.sampleRate = response.sampleRate;
+        copy.weight = response.weight;
+        copy.id = response.id;
+        copy.audio.setSize (response.audio.getNumChannels(), response.audio.getNumSamples());
+        for (int channel = 0; channel < response.audio.getNumChannels(); ++channel)
+            copy.audio.copyFrom (channel, 0, response.audio, channel, 0, response.audio.getNumSamples());
+        cached.push_back (std::move (copy));
+    }
+
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    const auto success = convolutionEngines[index]->setImpulseResponses (cached);
+    if (success)
+    {
+        loadedImpulseResponses[index] = std::move (cached);
+        micDelayResetRequested[index].store (true, std::memory_order_release);
+        micHasIR[index].store (true, std::memory_order_release);
+    }
+    return success;
+}
+
+void CabMicIRAudioProcessor::clearMicImpulseResponses (int microphoneIndex) noexcept
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return;
+
+    const auto index = static_cast<std::size_t> (microphoneIndex);
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    micHasIR[index].store (false, std::memory_order_release);
+    loadedImpulseResponses[index].clear();
+    savedIRFilePaths[index].clear();
+    convolutionEngines[index]->clearImpulseResponses();
+    micDelayResetRequested[index].store (true, std::memory_order_release);
+    micEngineResetRequested[index].store (true, std::memory_order_release);
+}
+
+bool CabMicIRAudioProcessor::hasMicImpulseResponses (int microphoneIndex) const noexcept
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return false;
+    return micHasIR[static_cast<std::size_t> (microphoneIndex)].load (std::memory_order_acquire);
+}
+
+void CabMicIRAudioProcessor::setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights) noexcept
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return;
+    convolutionEngines[static_cast<std::size_t> (microphoneIndex)]->setTargetWeights (weights);
+}
+
+void CabMicIRAudioProcessor::setMicIRFilePaths (int microphoneIndex, const std::vector<juce::String>& paths)
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return;
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    savedIRFilePaths[static_cast<std::size_t> (microphoneIndex)] = paths;
+}
+
+std::vector<juce::String> CabMicIRAudioProcessor::getMicIRFilePaths (int microphoneIndex) const
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return {};
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    return savedIRFilePaths[static_cast<std::size_t> (microphoneIndex)];
+}
+
+void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
+                                                int startSample, int numSamples) noexcept
+{
+    // IR replacement can rebuild JUCE convolution objects on the message thread.
+    // Never block the real-time thread: during that short operation, pass audio through.
+    std::unique_lock<std::mutex> audioLock (impulseResponseMutex, std::try_to_lock);
+    if (! audioLock.owns_lock())
+        return;
+
+    const auto isBypassed = readParameter (bypassParameter, 0.0f) >= 0.5f;
+    if (isBypassed)
+    {
+        if (! wasBypassedOnAudioThread)
+        {
+            for (int i = 0; i < microphoneCount; ++i)
+            {
+                const auto index = static_cast<std::size_t> (i);
+                convolutionEngines[index]->reset();
+                fractionalDelays[index].reset();
+                micWasActiveOnAudioThread[index] = false;
+            }
+        }
+        wasBypassedOnAudioThread = true;
+        return;
+    }
+    wasBypassedOnAudioThread = false;
+
+    std::array<bool, microphoneCount> activeMics {};
+    bool anyActiveMic = false;
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        const auto index = static_cast<std::size_t> (i);
+        const auto engineResetRequested = micEngineResetRequested[index].exchange (false, std::memory_order_acq_rel);
+        if (engineResetRequested)
+            convolutionEngines[index]->reset();
+        const auto& cache = micParameterPointers[index];
+        activeMics[index] = readParameter (cache.enabled, i == 0 ? 1.0f : 0.0f) >= 0.5f
+            && micHasIR[index].load (std::memory_order_acquire);
+        if (micWasActiveOnAudioThread[index] && ! activeMics[index])
+        {
+            if (! engineResetRequested)
+                convolutionEngines[index]->reset();
+            fractionalDelays[index].reset();
+        }
+        micWasActiveOnAudioThread[index] = activeMics[index];
+        anyActiveMic = anyActiveMic || activeMics[index];
+
+        const auto gainDb = readParameter (cache.gainDb, 0.0f);
+        const auto polarity = readParameter (cache.polarity, 0.0f) >= 0.5f ? -1.0f : 1.0f;
+        micGainSmoothers[index].setTargetValue (juce::Decibels::decibelsToGain (gainDb) * polarity);
+        micPanSmoothers[index].setTargetValue (juce::jlimit (-1.0f, 1.0f, readParameter (cache.pan, 0.0f)));
+    }
+
+    // Until an IR is assigned, the plugin remains a transparent pass-through.
+    if (! anyActiveMic)
+        return;
+
+    for (int channel = 0; channel < preparedOutputChannels; ++channel)
+        dryScratchBuffer.copyFrom (channel, 0, buffer, channel, startSample, numSamples);
+
+    wetScratchBuffer.clear (0, numSamples);
+
+    for (int i = 0; i < microphoneCount; ++i)
+    {
+        const auto index = static_cast<std::size_t> (i);
+        auto& micBuffer = micScratchBuffers[index];
+        if (! activeMics[index])
+        {
+            micGainSmoothers[index].skip (numSamples);
+            micPanSmoothers[index].skip (numSamples);
+            continue;
+        }
+
+        for (int channel = 0; channel < preparedOutputChannels; ++channel)
+            micBuffer.copyFrom (channel, 0, buffer, channel, startSample, numSamples);
+
+        convolutionEngines[index]->process (micBuffer, numSamples);
+
+        if (micDelayResetRequested[index].exchange (false, std::memory_order_acq_rel))
+            fractionalDelays[index].reset();
+
+        const auto& cache = micParameterPointers[index];
+        const auto manualDelayMs = static_cast<double> (readParameter (cache.delayMs, 0.0f));
+        double targetDelayMs = manualDelayMs;
+        if (readParameter (cache.useDepthDelay, 1.0f) >= 0.5f)
+        {
+            const auto depthCm = static_cast<double> (readParameter (cache.depthCm, 0.0f));
+            targetDelayMs = cabmicir::ConvolutionEngine::depthToDelayMs (depthCm, 100.0, manualDelayMs);
+        }
+        fractionalDelays[index].setDelayMs (targetDelayMs);
+        fractionalDelays[index].process (micBuffer, numSamples);
+
+        for (int sample = 0; sample < numSamples; ++sample)
+        {
+            const auto gain = micGainSmoothers[index].getNextValue();
+            const auto pan = micPanSmoothers[index].getNextValue();
+
+            if (preparedOutputChannels == 1)
+            {
+                wetScratchBuffer.addSample (0, sample, micBuffer.getSample (0, sample) * gain);
+            }
+            else if (preparedInputChannels == 1)
+            {
+                const auto angle = (static_cast<double> (pan) + 1.0) * juce::MathConstants<double>::pi * 0.25;
+                const auto leftGain = static_cast<float> (std::cos (angle));
+                const auto rightGain = static_cast<float> (std::sin (angle));
+                wetScratchBuffer.addSample (0, sample, micBuffer.getSample (0, sample) * gain * leftGain);
+                wetScratchBuffer.addSample (1, sample, micBuffer.getSample (1, sample) * gain * rightGain);
+            }
+            else
+            {
+                const auto leftBalance = pan > 0.0f
+                    ? std::cos (pan * juce::MathConstants<float>::halfPi) : 1.0f;
+                const auto rightBalance = pan < 0.0f
+                    ? std::cos (-pan * juce::MathConstants<float>::halfPi) : 1.0f;
+                wetScratchBuffer.addSample (0, sample, micBuffer.getSample (0, sample) * gain * leftBalance);
+                wetScratchBuffer.addSample (1, sample, micBuffer.getSample (1, sample) * gain * rightBalance);
+            }
+        }
+    }
+
+    const auto dryWetTarget = juce::jlimit (0.0f, 1.0f, readParameter (dryWetParameter, 100.0f) * 0.01f);
+    const auto outputGainTarget = juce::Decibels::decibelsToGain (readParameter (outputGainParameter, 0.0f));
+    dryWetSmoother.setTargetValue (dryWetTarget);
+    outputGainSmoother.setTargetValue (outputGainTarget);
+
+    for (int sample = 0; sample < numSamples; ++sample)
+    {
+        const auto mix = dryWetSmoother.getNextValue();
+        const auto dryGain = std::cos (mix * juce::MathConstants<float>::halfPi);
+        const auto wetGain = std::sin (mix * juce::MathConstants<float>::halfPi);
+        const auto outputGain = outputGainSmoother.getNextValue();
+        for (int channel = 0; channel < preparedOutputChannels; ++channel)
+        {
+            const auto dry = dryScratchBuffer.getSample (channel, sample);
+            const auto wet = wetScratchBuffer.getSample (channel, sample);
+            buffer.setSample (channel, startSample + sample, (dry * dryGain + wet * wetGain) * outputGain);
+        }
+    }
+}
+
+void CabMicIRAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const auto numSamples = buffer.getNumSamples();
+
+    // JUCE represents mono-in/stereo-out as a two-channel process buffer. Populate
+    // the output-only channel from the mono input before running either DSP path.
+    if (preparedInputChannels == 1 && preparedOutputChannels == 2 && buffer.getNumChannels() >= 2)
+        buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
+
+    for (int offset = 0; offset < numSamples; offset += maximumBlockSize)
+        processFloatChunk (buffer, offset, std::min (maximumBlockSize, numSamples - offset));
+}
+
+void CabMicIRAudioProcessor::processBlock (juce::AudioBuffer<double>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const auto numSamples = buffer.getNumSamples();
+    const auto availableChannels = std::min (buffer.getNumChannels(), preparedOutputChannels);
+
+    for (int offset = 0; offset < numSamples; offset += maximumBlockSize)
+    {
+        const auto blockSamples = std::min (maximumBlockSize, numSamples - offset);
+        for (int channel = 0; channel < availableChannels; ++channel)
+        {
+            const auto sourceChannel = preparedInputChannels == 1 ? 0 : channel;
+            for (int sample = 0; sample < blockSamples; ++sample)
+                doublePrecisionScratch.setSample (channel, sample,
+                    static_cast<float> (buffer.getSample (sourceChannel, offset + sample)));
+        }
+
+        if (preparedInputChannels == 1 && preparedOutputChannels == 2)
+            doublePrecisionScratch.copyFrom (1, 0, doublePrecisionScratch, 0, 0, blockSamples);
+
+        processFloatChunk (doublePrecisionScratch, 0, blockSamples);
+
+        for (int channel = 0; channel < availableChannels; ++channel)
+            for (int sample = 0; sample < blockSamples; ++sample)
+                buffer.setSample (channel, offset + sample,
+                    static_cast<double> (doublePrecisionScratch.getSample (channel, sample)));
+    }
+}
+
+juce::AudioProcessorEditor* CabMicIRAudioProcessor::createEditor()
+{
+    return new CabMicIRAudioProcessorEditor (*this);
+}
+
+void CabMicIRAudioProcessor::getStateInformation (juce::MemoryBlock& destinationData)
+{
+    auto state = parameters.copyState();
+    state.setProperty ("stateVersion", currentStateVersion, nullptr);
+    const auto oldPathState = state.getChildWithName ("IRFilePaths");
+    if (oldPathState.isValid()) state.removeChild (oldPathState, nullptr);
+    {
+        const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+        juce::ValueTree pathState ("IRFilePaths");
+        for (int mic = 0; mic < microphoneCount; ++mic)
+        {
+            juce::ValueTree micNode (mic == 0 ? "MicA" : "MicB");
+            for (const auto& path : savedIRFilePaths[static_cast<std::size_t> (mic)])
+            {
+                juce::ValueTree fileNode ("File");
+                fileNode.setProperty ("path", path, nullptr);
+                micNode.addChild (fileNode, -1, nullptr);
+            }
+            pathState.addChild (micNode, -1, nullptr);
+        }
+        state.addChild (pathState, -1, nullptr);
+    }
+    if (const auto xml = state.createXml())
+        copyXmlToBinary (*xml, destinationData);
+}
+
+void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
+    if (const auto xml = getXmlFromBinary (data, sizeInBytes))
+    {
+        if (xml->hasTagName (parameters.state.getType().toString()))
+        {
+            auto restoredState = juce::ValueTree::fromXml (*xml);
+            if (restoredState.isValid())
+            {
+                const auto pathState = restoredState.getChildWithName ("IRFilePaths");
+                std::array<std::vector<juce::String>, microphoneCount> restoredPaths;
+                for (int mic = 0; mic < microphoneCount; ++mic)
+                {
+                    const auto micNode = pathState.getChildWithName (mic == 0 ? "MicA" : "MicB");
+                    for (int child = 0; child < micNode.getNumChildren(); ++child)
+                    {
+                        const auto path = micNode.getChild (child).getProperty ("path").toString();
+                        if (path.isNotEmpty()) restoredPaths[static_cast<std::size_t> (mic)].push_back (path);
+                    }
+                }
+                // Keep file metadata out of APVTS's parameter tree; it is serialized
+                // alongside the parameter tree as a separate, versioned extension.
+                if (pathState.isValid()) restoredState.removeChild (pathState, nullptr);
+                parameters.replaceState (restoredState);
+                const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+                savedIRFilePaths = std::move (restoredPaths);
+            }
+        }
+    }
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new CabMicIRAudioProcessor();
+}
