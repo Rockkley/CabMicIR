@@ -31,6 +31,16 @@ if(CABMICIR_BUILD_PLUGIN)
         list(APPEND CABMICIR_FORMATS AU)
     endif()
 
+    juce_add_binary_data(CabMicIRAssets
+        SOURCES
+            Assets/amp_dual_speaker.png
+            Assets/mic_broadcast.png
+            Assets/mic_condenser_stand.png
+            Assets/mic_dynamic_ball.png
+            Assets/mic_large_condenser.png
+            Assets/mic_unknown.png
+    )
+
     juce_add_plugin(CabMicIR
         COMPANY_NAME                "CabMicIR"
         BUNDLE_ID                   "org.cabmicir.plugin"
@@ -78,6 +88,7 @@ if(CABMICIR_BUILD_PLUGIN)
 
     target_link_libraries(CabMicIR
         PRIVATE
+            CabMicIRAssets
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC
