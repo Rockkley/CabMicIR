@@ -33,6 +33,8 @@ private:
     void drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) const;
 
     juce::AudioProcessorValueTreeState& parameters;
+    juce::Image cabinetImage;
+    std::array<juce::Image, 7> micImages;
     std::array<juce::String, 7> slotNames {};
     std::array<float, 7> slotWeights {};
     int micModel = 0; // 0 unknown, 1 pencil dynamic, 2 ball dynamic, 3 large condenser, 4 pencil condenser, 5 ribbon, 6 broadcast
