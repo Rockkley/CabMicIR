@@ -1,304 +1,368 @@
 #include "PluginEditor.h"
-#include "IRLibrary.h"
-#include "PositionInterpolator.h"
 #include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace
+{
+constexpr auto emptySlotPath = "__CABMICIR_EMPTY_SLOT__";
+const juce::Colour background (0xff171b20);
+const juce::Colour foreground (0xffe7ebf0);
+const juce::Colour muted (0xffaab3bd);
+}
 
 CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcessor& processor)
     : juce::AudioProcessorEditor (&processor), audioProcessor (processor), cabinetView (processor.parameters)
 {
-    formatManager.registerBasicFormats();
     titleLabel.setText ("CabMicIR", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (25.0f, juce::Font::bold));
-    titleLabel.setColour (juce::Label::textColourId, juce::Colour (0xfff0f2f5));
+    titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
-    statusLabel.setText ("Load one or more WAV impulse responses per microphone. Drag A/B to set cabinet position.", juce::dontSendNotification);
-    statusLabel.setColour (juce::Label::textColourId, juce::Colour (0xffaab2bd));
+
+    statusLabel.setText ("Click a numbered point or Load to assign a WAV impulse response.", juce::dontSendNotification);
+    statusLabel.setColour (juce::Label::textColourId, muted);
     addAndMakeVisible (statusLabel);
+
     addAndMakeVisible (cabinetView);
-    cabinetView.setPositionChangedCallback ([this] (int micIndex) { applyInterpolatedWeights (micIndex); });
+    cabinetView.setSlotClickCallback ([this] (int slot)
+    {
+        selectedSlot = slot;
+        cabinetView.setSelectedSlot (slot);
+        chooseIRForSlot (slot);
+    });
 
-    const std::array<juce::Button*, 11> allButtons { &loadAButton, &loadBButton, &clearAButton, &clearBButton,
-        &enableAButton, &enableBButton, &bypassButton, &depthAButton, &depthBButton, &polarityAButton, &polarityBButton };
-    for (auto* button : allButtons)
-        addAndMakeVisible (*button);
-    loadAButton.onClick = [this] { chooseIRFiles (0); };
-    loadBButton.onClick = [this] { chooseIRFiles (1); };
-    clearAButton.onClick = [this] { audioProcessor.clearMicImpulseResponses (0); loadedFileNames[0].clear(); loadedFilePaths[0].clear(); loadedResponses[0].clear(); audioProcessor.setMicIRFilePaths (0, {}); refreshIRList (0); };
-    clearBButton.onClick = [this] { audioProcessor.clearMicImpulseResponses (1); loadedFileNames[1].clear(); loadedFilePaths[1].clear(); loadedResponses[1].clear(); audioProcessor.setMicIRFilePaths (1, {}); refreshIRList (1); };
+    micModelLabel.setText ("MIC MODEL", juce::dontSendNotification);
+    micModelLabel.setColour (juce::Label::textColourId, muted);
+    addAndMakeVisible (micModelLabel);
+    micModelBox.addItem ("Auto — from IR filename", 1);
+    micModelBox.addItem ("Dynamic · pencil", 2);
+    micModelBox.addItem ("Dynamic · ball grille", 3);
+    micModelBox.addItem ("Condenser · large diaphragm", 4);
+    micModelBox.addItem ("Condenser · pencil", 5);
+    micModelBox.addItem ("Ribbon · rectangular", 6);
+    micModelBox.addItem ("Vintage broadcast", 7);
+    micModelBox.addItem ("Unknown · question mark", 8);
+    micModelBox.setSelectedId (1, juce::dontSendNotification);
+    micModelBox.onChange = [this]
+    {
+        const auto id = micModelBox.getSelectedId();
+        autoMicSelection = id == 1;
+        const auto shape = id == 8 ? 0 : juce::jlimit (0, 6, id - 1);
+        cabinetView.setMicModel (autoMicSelection ? autoMicShape : shape);
+    };
+    addAndMakeVisible (micModelBox);
 
-    const std::array<juce::Slider*, 10> sliders { &gainASlider, &gainBSlider, &panASlider, &panBSlider,
-        &depthASlider, &depthBSlider, &delayASlider, &delayBSlider, &dryWetSlider, &outputSlider };
-    const std::array<juce::Label*, 10> labels { &gainALabel, &gainBLabel, &panALabel, &panBLabel,
-        &depthALabel, &depthBLabel, &delayALabel, &delayBLabel, &dryWetLabel, &outputLabel };
-    const std::array<juce::String, 10> names { "Gain A (dB)", "Gain B (dB)", "Pan A", "Pan B",
-        "Depth A (cm)", "Depth B (cm)", "Delay A (ms)", "Delay B (ms)", "Dry / Wet (%)", "Output (dB)" };
-    const std::array<juce::String, 10> ids { "micAGainDb", "micBGainDb", "micAPan", "micBPan",
-        "micADepthCm", "micBDepthCm", "micADelayMs", "micBDelayMs", "dryWet", "outputGainDb" };
+    const std::array<juce::Slider*, 4> sliders { &xSlider, &depthSlider, &wetSlider, &outputSlider };
+    const std::array<juce::Label*, 4> labels { &xLabel, &depthLabel, &wetLabel, &outputLabel };
+    const std::array<juce::String, 4> captions {
+        "Position · left / right (%)", "Distance · front / back (cm)", "IR blend · wet (%)", "Output (dB)"
+    };
+    const std::array<juce::String, 4> ids { "micAX", "micADepthCm", "dryWet", "outputGainDb" };
     for (std::size_t i = 0; i < sliders.size(); ++i)
     {
-        addSlider (*sliders[i], *labels[i], names[i]);
+        addSlider (*sliders[i], *labels[i], captions[i]);
         sliderAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
             processor.parameters, ids[i], *sliders[i]);
     }
+    xSlider.onValueChange = [this] { applyPositionBlend(); cabinetView.repaint(); };
+    depthSlider.onValueChange = [this] { cabinetView.repaint(); };
 
-    const std::array<juce::Button*, 7> buttons { &enableAButton, &enableBButton, &bypassButton,
-        &depthAButton, &depthBButton, &polarityAButton, &polarityBButton };
-    const std::array<juce::String, 7> buttonIds { "micAEnabled", "micBEnabled", "bypass",
-        "micAUseDepthDelay", "micBUseDepthDelay", "micAPolarity", "micBPolarity" };
-    for (std::size_t i = 0; i < buttons.size(); ++i)
-        buttonAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-            processor.parameters, buttonIds[i], *buttons[i]);
+    addAndMakeVisible (enableMicButton);
+    addAndMakeVisible (bypassButton);
+    buttonAttachments[0] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.parameters, "micAEnabled", enableMicButton);
+    buttonAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.parameters, "bypass", bypassButton);
 
-    irListALabel.setText ("IR set A", juce::dontSendNotification);
-    irListBLabel.setText ("IR set B", juce::dontSendNotification);
-    for (auto* label : { &irListALabel, &irListBLabel })
+    for (int i = 0; i < slotCount; ++i)
     {
-        label->setColour (juce::Label::textColourId, juce::Colour (0xffc4ccd6));
-        addAndMakeVisible (*label);
+        const auto index = static_cast<std::size_t> (i);
+        slotNames[index] = "No impulse loaded";
+        slotPaths[index] = emptySlotPath;
+
+        slotLabels[index].setText (juce::String (i + 1) + "  ·  No impulse loaded", juce::dontSendNotification);
+        slotLabels[index].setColour (juce::Label::textColourId, foreground);
+        slotLabels[index].setFont (juce::Font (12.0f));
+        addAndMakeVisible (slotLabels[index]);
+
+        loadButtons[index].setButtonText ("Load");
+        loadButtons[index].onClick = [this, i] { selectedSlot = i; cabinetView.setSelectedSlot (i); chooseIRForSlot (i); };
+        addAndMakeVisible (loadButtons[index]);
+
+        clearButtons[index].setButtonText ("×");
+        clearButtons[index].onClick = [this, i]
+        {
+            slotResponses[static_cast<std::size_t> (i)].reset();
+            slotNames[static_cast<std::size_t> (i)] = "No impulse loaded";
+            slotPaths[static_cast<std::size_t> (i)] = emptySlotPath;
+            rebuildImpulseSet();
+            refreshSlotList();
+            statusLabel.setText ("IR point " + juce::String (i + 1) + " cleared.", juce::dontSendNotification);
+        };
+        addAndMakeVisible (clearButtons[index]);
     }
 
     setResizable (true, true);
-    setResizeLimits (900, 620, 1800, 1200);
-    setSize (1180, 760);
+    setResizeLimits (920, 620, 1900, 1300);
+    setSize (1220, 780);
 
-    // Restore file-backed IRs when the host recreates the editor after loading a session.
-    for (int mic = 0; mic < 2; ++mic)
+    // Restore the seven fixed IR slots. Older sessions with a compact path list are
+    // interpreted sequentially; new sessions preserve empty positions explicitly.
+    const auto savedPaths = audioProcessor.getMicIRFilePaths (0);
+    for (int i = 0; i < std::min (slotCount, static_cast<int> (savedPaths.size())); ++i)
     {
-        juce::Array<juce::File> files;
-        const auto savedPaths = audioProcessor.getMicIRFilePaths (mic);
-        bool missingPath = false;
-        for (const auto& path : savedPaths)
-        {
-            juce::File file (path);
-            if (file.existsAsFile()) files.add (file);
-            else missingPath = true;
-        }
-        if (! files.isEmpty())
-        {
-            loadIRFiles (mic, files);
-            // Keep unresolved paths so the project does not silently forget them.
-            audioProcessor.setMicIRFilePaths (mic, savedPaths);
-        }
-        if (missingPath)
-            statusLabel.setText ("Some saved IR files are missing. Relink them with Load IRs.", juce::dontSendNotification);
+        const auto path = savedPaths[static_cast<std::size_t> (i)];
+        if (path.isEmpty() || path == emptySlotPath) continue;
+        juce::File file (path);
+        if (file.existsAsFile())
+            loadIRIntoSlot (i, file);
+        else
+            statusLabel.setText ("A saved IR file is missing: " + file.getFileName(), juce::dontSendNotification);
     }
+    rebuildImpulseSet();
+    refreshSlotList();
 }
 
-void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label& label, const juce::String& text)
+void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label& label, const juce::String& caption)
 {
-    label.setText (text, juce::dontSendNotification);
-    label.setColour (juce::Label::textColourId, juce::Colour (0xffc4ccd6));
+    label.setText (caption, juce::dontSendNotification);
+    label.setColour (juce::Label::textColourId, muted);
+    label.setFont (juce::Font (11.5f));
     addAndMakeVisible (label);
     slider.setSliderStyle (juce::Slider::LinearHorizontal);
-    slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 58, 20);
-    slider.setColour (juce::Slider::trackColourId, juce::Colour (0xff55a9d8));
-    slider.setColour (juce::Slider::textBoxTextColourId, juce::Colour (0xfff0f2f5));
+    slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 22);
+    slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffd8a45c));
+    slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd18a));
+    slider.setColour (juce::Slider::textBoxTextColourId, foreground);
+    slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff252b32));
     addAndMakeVisible (slider);
 }
 
 void CabMicIRAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff171a1f));
+    g.fillAll (background);
 }
 
 void CabMicIRAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced (18);
-    auto header = area.removeFromTop (58);
+    auto area = getLocalBounds().reduced (16);
+    auto header = area.removeFromTop (48);
     titleLabel.setBounds (header.removeFromLeft (180));
     statusLabel.setBounds (header);
 
-    auto left = area.removeFromLeft (juce::roundToInt (area.getWidth() * 0.47f));
-    cabinetView.setBounds (left.removeFromTop (juce::roundToInt (left.getHeight() * 0.58f)));
+    auto footer = area.removeFromBottom (132);
+    auto slotPanel = area.removeFromRight (300).reduced (10, 4);
+    auto visual = area.reduced (4, 2);
 
-    auto right = area;
-    auto topButtons = right.removeFromTop (34);
-    loadAButton.setBounds (topButtons.removeFromLeft (105));
-    clearAButton.setBounds (topButtons.removeFromLeft (78));
-    loadBButton.setBounds (topButtons.removeFromLeft (105));
-    clearBButton.setBounds (topButtons.removeFromLeft (78));
-    bypassButton.setBounds (topButtons.removeFromRight (90));
+    auto visualHeader = visual.removeFromTop (38);
+    micModelLabel.setBounds (visualHeader.removeFromLeft (88));
+    micModelBox.setBounds (visualHeader.removeFromLeft (260).reduced (0, 3));
+    enableMicButton.setBounds (visualHeader.removeFromRight (120).reduced (0, 3));
+    cabinetView.setBounds (visual);
 
-    const auto rowHeight = 31;
-    auto controlArea = right.removeFromTop (rowHeight * 5);
-    const std::array<juce::Slider*, 10> sliders { &gainASlider, &gainBSlider, &panASlider, &panBSlider,
-        &depthASlider, &depthBSlider, &delayASlider, &delayBSlider, &dryWetSlider, &outputSlider };
-    const std::array<juce::Label*, 10> labels { &gainALabel, &gainBLabel, &panALabel, &panBLabel,
-        &depthALabel, &depthBLabel, &delayALabel, &delayBLabel, &dryWetLabel, &outputLabel };
-    for (int row = 0; row < 5; ++row)
+    auto slotHeader = slotPanel.removeFromTop (34);
+    slotHeader.removeFromLeft (4);
+    slotHeader.setWidth (slotHeader.getWidth());
+    for (int i = 0; i < slotCount; ++i)
     {
-        auto line = controlArea.removeFromTop (rowHeight);
-        for (int col = 0; col < 2; ++col)
-        {
-            const auto index = static_cast<std::size_t> (row * 2 + col);
-            auto cell = line.removeFromLeft (line.getWidth() / (2 - col));
-            labels[index]->setBounds (cell.removeFromLeft (88));
-            sliders[index]->setBounds (cell);
-        }
+        auto row = slotPanel.removeFromTop (47).reduced (2, 3);
+        slotLabels[static_cast<std::size_t> (i)].setBounds (row.removeFromLeft (slotPanel.getWidth() - 102));
+        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (34));
+        loadButtons[static_cast<std::size_t> (i)].setBounds (row);
     }
 
-    auto toggles = right.removeFromTop (30);
-    enableAButton.setBounds (toggles.removeFromLeft (70));
-    depthAButton.setBounds (toggles.removeFromLeft (125));
-    polarityAButton.setBounds (toggles.removeFromLeft (90));
-    enableBButton.setBounds (toggles.removeFromLeft (70));
-    depthBButton.setBounds (toggles.removeFromLeft (125));
-    polarityBButton.setBounds (toggles.removeFromLeft (90));
-
-    auto listArea = left;
-    auto listHeader = listArea.removeFromTop (24);
-    auto listAHeader = listHeader.removeFromLeft (listHeader.getWidth() / 2);
-    irListALabel.setBounds (listAHeader);
-    irListBLabel.setBounds (listHeader);
-    auto listA = listArea.removeFromLeft (listArea.getWidth() / 2).reduced (2);
-    auto listB = listArea.reduced (2);
-    const auto rowH = 25;
-    for (std::size_t i = 0; i < irRowLabels[0].size(); ++i)
-    {
-        auto row = listA.removeFromTop (rowH);
-        irRowLabels[0][i]->setBounds (row.removeFromLeft (row.getWidth() - 72));
-        irWeightSliders[0][i]->setBounds (row);
-    }
-    for (std::size_t i = 0; i < irRowLabels[1].size(); ++i)
-    {
-        auto row = listB.removeFromTop (rowH);
-        irRowLabels[1][i]->setBounds (row.removeFromLeft (row.getWidth() - 72));
-        irWeightSliders[1][i]->setBounds (row);
-    }
+    auto controls = footer;
+    auto line1 = controls.removeFromTop (34);
+    xLabel.setBounds (line1.removeFromLeft (190));
+    xSlider.setBounds (line1);
+    auto line2 = controls.removeFromTop (34);
+    depthLabel.setBounds (line2.removeFromLeft (190));
+    depthSlider.setBounds (line2);
+    auto line3 = controls.removeFromTop (34);
+    wetLabel.setBounds (line3.removeFromLeft (190));
+    wetSlider.setBounds (line3.removeFromLeft (std::max (100, line3.getWidth() - 220)));
+    outputLabel.setBounds (line3.removeFromLeft (90));
+    outputSlider.setBounds (line3);
+    bypassButton.setBounds (controls.removeFromRight (110).withHeight (26).withY(controls.getY() + 2));
 }
 
-void CabMicIRAudioProcessorEditor::chooseIRFiles (int micIndex)
+void CabMicIRAudioProcessorEditor::chooseIRForSlot (int slot)
 {
+    if (slot < 0 || slot >= slotCount) return;
     fileChooser = std::make_unique<juce::FileChooser> (
-        "Select WAV impulse responses", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectMultipleItems,
-        [this, micIndex] (const juce::FileChooser& chooser)
+        "Load WAV impulse response for point " + juce::String (slot + 1),
+        juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.wav");
+    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this, slot] (const juce::FileChooser& chooser)
         {
-            const auto files = chooser.getResults();
-            if (! files.isEmpty()) loadIRFiles (micIndex, files);
+            const auto file = chooser.getResult();
+            if (file.existsAsFile())
+                loadIRIntoSlot (slot, file);
         });
 }
 
-void CabMicIRAudioProcessorEditor::loadIRFiles (int micIndex, const juce::Array<juce::File>& files)
+void CabMicIRAudioProcessorEditor::loadIRIntoSlot (int slot, const juce::File& file)
 {
-    std::vector<cabmicir::WeightedImpulseResponse> responses;
-    std::vector<juce::String> names, paths;
-    for (const auto& file : files)
+    if (slot < 0 || slot >= slotCount || ! file.existsAsFile() || ! file.hasFileExtension (".wav"))
     {
-        if (! file.existsAsFile() || ! file.hasFileExtension (".wav")) continue;
-        std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
-        if (reader == nullptr || reader->lengthInSamples <= 0 || reader->lengthInSamples > reader->sampleRate * 30.0)
-            continue;
-        const auto channels = static_cast<int> (juce::jlimit (1, 2, static_cast<int> (reader->numChannels)));
-        cabmicir::WeightedImpulseResponse response;
-        response.sampleRate = reader->sampleRate;
-        response.weight = 1.0f;
-        response.id = file.getFileName(); // Keep .wav so the metadata parser can validate the complete filename.
-        response.audio.setSize (channels, static_cast<int> (reader->lengthInSamples));
-        if (! reader->read (&response.audio, 0, response.audio.getNumSamples(), 0, true, channels > 1)) continue;
-        responses.push_back (std::move (response));
-        names.push_back (file.getFileName());
-        paths.push_back (file.getFullPathName());
-        if (responses.size() >= cabmicir::ConvolutionEngine::maximumSimultaneousIRs) break;
-    }
-    if (responses.empty())
-    {
-        statusLabel.setText ("No valid WAV IR files were selected.", juce::dontSendNotification);
+        statusLabel.setText ("Choose a valid WAV impulse response.", juce::dontSendNotification);
         return;
     }
-    const auto responseCount = static_cast<int> (responses.size());
-    if (audioProcessor.setMicImpulseResponses (micIndex, responses))
-    {
-        const auto index = static_cast<std::size_t> (micIndex);
-        loadedFileNames[index] = std::move (names);
-        loadedFilePaths[index] = paths;
-        loadedResponses[index] = std::move (responses);
-        audioProcessor.setMicIRFilePaths (micIndex, paths);
-        applyInterpolatedWeights (micIndex);
-        refreshIRList (micIndex);
-        statusLabel.setText ("Loaded " + juce::String (responseCount)
-            + " IR(s) into Mic " + (micIndex == 0 ? "A" : "B") + ".", juce::dontSendNotification);
-    }
-    else statusLabel.setText ("IR load failed. Check the WAV format and file length.", juce::dontSendNotification);
-}
 
-void CabMicIRAudioProcessorEditor::applyInterpolatedWeights (int micIndex)
-{
-    if (micIndex < 0 || micIndex > 1) return;
-    const auto index = static_cast<std::size_t> (micIndex);
-    if (loadedResponses[index].empty()) return;
-
-    std::vector<cabmicir::IRNode> nodes;
-    cabmicir::IRLibrary parser;
-    std::string model, variant;
-    for (std::size_t i = 0; i < loadedResponses[index].size(); ++i)
+    juce::AudioFormatManager manager;
+    manager.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (manager.createReaderFor (file));
+    if (reader == nullptr || reader->lengthInSamples <= 0 || reader->lengthInSamples > reader->sampleRate * 30.0
+        || ! std::isfinite (reader->sampleRate))
     {
-        const auto metadata = parser.parseFilename (loadedResponses[index][i].id.toStdString());
-        if (! metadata) return; // Keep user weights if this set has non-standard names.
-        if (i == 0) { model = metadata->micModel; variant = metadata->variant; }
-        if (metadata->micModel != model) return;
-        nodes.push_back ({ i, metadata->micModel, metadata->x, metadata->y, metadata->variant, true, false });
+        statusLabel.setText ("Could not read this WAV file or its duration is invalid.", juce::dontSendNotification);
+        return;
     }
 
-    const auto xId = micIndex == 0 ? "micAX" : "micBX";
-    const auto yId = micIndex == 0 ? "micAY" : "micBY";
-    cabmicir::InterpolationOptions options;
-    options.micModel = model;
-    options.variant = variant;
-    options.variantMode = cabmicir::VariantMode::Prefer;
-    options.blendCurve = cabmicir::BlendCurve::Linear;
-    const auto result = cabmicir::PositionInterpolator::calculate (nodes,
-        audioProcessor.parameters.getRawParameterValue (xId)->load(),
-        audioProcessor.parameters.getRawParameterValue (yId)->load(), options);
-    if (! result.hasData()) return;
+    const auto channels = static_cast<int> (juce::jlimit (1, 2, static_cast<int> (reader->numChannels)));
+    auto response = std::make_unique<cabmicir::WeightedImpulseResponse>();
+    response->sampleRate = reader->sampleRate;
+    response->weight = 1.0f;
+    response->id = file.getFileName();
+    response->audio.setSize (channels, static_cast<int> (reader->lengthInSamples));
+    if (! reader->read (&response->audio, 0, response->audio.getNumSamples(), 0, true, channels > 1))
+    {
+        statusLabel.setText ("Failed to decode the selected WAV impulse.", juce::dontSendNotification);
+        return;
+    }
 
-    std::vector<float> weights (loadedResponses[index].size(), 0.0f);
-    for (const auto& item : result.weights)
-        if (item.nodeId < weights.size()) weights[item.nodeId] = static_cast<float> (item.weight);
-    audioProcessor.setMicImpulseResponseWeights (micIndex, weights);
-    for (std::size_t i = 0; i < weights.size() && i < irWeightSliders[index].size(); ++i)
-        irWeightSliders[index][i]->setValue (weights[i], juce::dontSendNotification);
-    for (std::size_t i = 0; i < weights.size(); ++i)
-        loadedResponses[index][i].weight = weights[i];
+    slotResponses[static_cast<std::size_t> (slot)] = std::move (response);
+    slotNames[static_cast<std::size_t> (slot)] = file.getFileName();
+    slotPaths[static_cast<std::size_t> (slot)] = file.getFullPathName();
+    selectedSlot = slot;
+
+    if (autoMicSelection)
+        updateMicShapeFromAuto();
+    cabinetView.setSelectedSlot (slot);
+    rebuildImpulseSet();
+    refreshSlotList();
+    statusLabel.setText ("Loaded " + file.getFileName() + " into point " + juce::String (slot + 1) + ".", juce::dontSendNotification);
 }
 
-void CabMicIRAudioProcessorEditor::refreshIRList (int micIndex)
+void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
 {
-    const auto index = static_cast<std::size_t> (micIndex);
-    for (auto& label : irRowLabels[index]) removeChildComponent (label.get());
-    for (auto& slider : irWeightSliders[index]) removeChildComponent (slider.get());
-    irRowLabels[index].clear();
-    irWeightSliders[index].clear();
-
-    for (std::size_t row = 0; row < loadedResponses[index].size(); ++row)
-    {
-        auto label = std::make_unique<juce::Label>();
-        auto display = loadedFileNames[index][row];
-        cabmicir::IRLibrary parser;
-        if (const auto metadata = parser.parseFilename (loadedResponses[index][row].id.toStdString()))
-            display += "  |  " + juce::String (metadata->micModel) + "  X:" + juce::String (metadata->x, 0)
-                + " Y:" + juce::String (metadata->y, 0);
-        label->setText (display, juce::dontSendNotification);
-        label->setColour (juce::Label::textColourId, juce::Colour (0xffd6dbe2));
-        label->setFont (juce::Font (10.5f));
-        addAndMakeVisible (*label);
-        irRowLabels[index].push_back (std::move (label));
-
-        auto weight = std::make_unique<juce::Slider>();
-        weight->setRange (0.001, 1.0, 0.001);
-        weight->setSliderStyle (juce::Slider::LinearHorizontal);
-        weight->setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 18);
-        weight->setValue (loadedResponses[index][row].weight, juce::dontSendNotification);
-        weight->onValueChange = [this, index, row]
+    std::vector<cabmicir::WeightedImpulseResponse> responses;
+    responses.reserve (slotCount);
+    for (const auto& slot : slotResponses)
+        if (slot != nullptr)
         {
-            loadedResponses[index][row].weight = static_cast<float> (irWeightSliders[index][row]->getValue());
-            std::vector<float> weights;
-            weights.reserve (loadedResponses[index].size());
-            for (const auto& response : loadedResponses[index]) weights.push_back (response.weight);
-            audioProcessor.setMicImpulseResponseWeights (static_cast<int> (index), weights);
-        };
-        addAndMakeVisible (*weight);
-        irWeightSliders[index].push_back (std::move (weight));
-    }
-    resized();
+            auto copy = *slot;
+            copy.weight = 1.0f;
+            responses.push_back (std::move (copy));
+        }
+
+    if (responses.empty())
+        audioProcessor.clearMicImpulseResponses (0);
+    else if (! audioProcessor.setMicImpulseResponses (0, responses))
+        statusLabel.setText ("Could not activate the selected IR set.", juce::dontSendNotification);
+
+    std::vector<juce::String> paths;
+    paths.reserve (slotCount);
+    for (const auto& path : slotPaths)
+        paths.push_back (path.isNotEmpty() ? path : juce::String (emptySlotPath));
+    audioProcessor.setMicIRFilePaths (0, paths);
+
+    applyPositionBlend();
 }
+
+void CabMicIRAudioProcessorEditor::applyPositionBlend()
+{
+    std::array<int, slotCount> responseIndex {};
+    responseIndex.fill (-1);
+    int compactIndex = 0;
+    for (int slot = 0; slot < slotCount; ++slot)
+        if (slotResponses[static_cast<std::size_t> (slot)] != nullptr)
+            responseIndex[static_cast<std::size_t> (slot)] = compactIndex++;
+
+    if (compactIndex == 0)
+    {
+        for (int slot = 0; slot < slotCount; ++slot) cabinetView.setSlotWeight (slot, 0.0f);
+        return;
+    }
+
+    const auto x = audioProcessor.parameters.getRawParameterValue ("micAX")->load();
+    const auto spacing = 100.0f / 6.0f;
+    const auto sigma = spacing * 0.82f;
+    std::vector<float> weights (static_cast<std::size_t> (compactIndex), 0.0f);
+    double sum = 0.0;
+
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto index = responseIndex[static_cast<std::size_t> (slot)];
+        if (index < 0) { cabinetView.setSlotWeight (slot, 0.0f); continue; }
+        const auto pointX = spacing * static_cast<float> (slot);
+        const auto distance = std::abs (x - pointX);
+        const auto value = std::exp (-0.5f * (distance / sigma) * (distance / sigma));
+        weights[static_cast<std::size_t> (index)] = value;
+        sum += value;
+    }
+
+    if (sum > 0.0)
+        for (auto& weight : weights) weight = static_cast<float> (static_cast<double> (weight) / sum);
+    audioProcessor.setMicImpulseResponseWeights (0, weights);
+
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto index = responseIndex[static_cast<std::size_t> (slot)];
+        const auto weight = index >= 0 ? weights[static_cast<std::size_t> (index)] : 0.0f;
+        cabinetView.setSlotWeight (slot, weight);
+    }
+}
+
+void CabMicIRAudioProcessorEditor::refreshSlotList()
+{
+    for (int i = 0; i < slotCount; ++i)
+    {
+        const auto index = static_cast<std::size_t> (i);
+        const auto loaded = slotResponses[index] != nullptr;
+        const auto name = loaded ? slotNames[index] : "No impulse loaded";
+        slotLabels[index].setText (juce::String (i + 1) + "  ·  " + name, juce::dontSendNotification);
+        cabinetView.setSlotName (i, loaded ? name : "Empty");
+    }
+    applyPositionBlend();
+}
+
+int CabMicIRAudioProcessorEditor::detectMicShape (const juce::String& filename) const
+{
+    const auto name = filename.toLowerCase();
+    if (name.contains ("sm57") || name.contains ("e906") || name.contains ("e609")
+        || name.contains ("md421") || name.contains ("m201") || name.contains ("i5"))
+        return 1; // Narrow dynamic microphone.
+    if (name.contains ("sm58") || name.contains ("beta58") || name.contains ("v7"))
+        return 2; // Rounded ball grille dynamic.
+    if (name.contains ("r121") || name.contains ("r-121") || name.contains ("m160")
+        || name.contains ("ribbon"))
+        return 5; // Ribbon.
+    if (name.contains ("u87") || name.contains ("u-87") || name.contains ("c414")
+        || name.contains ("c-414") || name.contains ("nt1") || name.contains ("nt-1")
+        || name.contains ("at2020") || name.contains ("at-2020"))
+        return 3; // Large diaphragm condenser.
+    if (name.contains ("km184") || name.contains ("km-184") || name.contains ("pencil")
+        || name.contains ("small-diaphragm"))
+        return 4; // Pencil condenser.
+    if (name.contains ("broadcast") || name.contains ("vintage") || name.contains ("re20"))
+        return 6;
+    return 0;
+}
+
+void CabMicIRAudioProcessorEditor::updateMicShapeFromAuto()
+{
+    autoMicShape = 0;
+    // Prefer the selected point's name; otherwise use the first loaded IR.
+    if (selectedSlot >= 0 && slotResponses[static_cast<std::size_t> (selectedSlot)] != nullptr)
+        autoMicShape = detectMicShape (slotNames[static_cast<std::size_t> (selectedSlot)]);
+    else
+        for (const auto& name : slotNames)
+            if (name != "No impulse loaded")
+            {
+                autoMicShape = detectMicShape (name);
+                break;
+            }
+    cabinetView.setMicModel (autoMicShape);
+}
+
