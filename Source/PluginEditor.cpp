@@ -193,7 +193,7 @@ void CabMicIRAudioProcessorEditor::loadIRFiles (int micIndex, const juce::Array<
         cabmicir::WeightedImpulseResponse response;
         response.sampleRate = reader->sampleRate;
         response.weight = 1.0f;
-        response.id = file.getFileNameWithoutExtension();
+        response.id = file.getFileName(); // Keep .wav so the metadata parser can validate the complete filename.
         response.audio.setSize (channels, static_cast<int> (reader->lengthInSamples));
         if (! reader->read (&response.audio, 0, response.audio.getNumSamples(), 0, true, channels > 1)) continue;
         responses.push_back (std::move (response));
