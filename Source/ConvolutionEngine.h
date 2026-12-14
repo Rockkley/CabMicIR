@@ -1,0 +1,37 @@
+#pragma once
+#include <juce_dsp/juce_dsp.h>
+#include <array>
+#include <atomic>
+#include <memory>
+#include <vector>
+namespace cabmicir {
+struct WeightedImpulseResponse { juce::AudioBuffer<float> audio; double sampleRate = 44100.0; float weight = 0.0f; juce::String id; };
+/** Fixed-capacity pool of partitioned convolvers. Load/update IRs off the audio thread. */
+class ConvolutionEngine {
+public:
+    static constexpr std::size_t maximumSimultaneousIRs = 8;
+    ConvolutionEngine(); ~ConvolutionEngine();
+    ConvolutionEngine (const ConvolutionEngine&) = delete;
+    ConvolutionEngine& operator= (const ConvolutionEngine&) = delete;
+    void prepare (double sampleRate, int maximumBlockSize, int channels, double crossfadeTimeMs = 50.0);
+    void reset() noexcept;
+    bool setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses);
+    void setTargetWeights (const std::vector<float>& weights) noexcept;
+    void clearImpulseResponses() noexcept;
+    void setDryWet (float wet) noexcept;
+    void setBypassed (bool shouldBypass) noexcept;
+    void process (juce::AudioBuffer<float>& buffer) noexcept;
+    void process (juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
+    static double depthToDelayMs (double deltaY, double yUnitsPerMeter, double manualTrimMs = 0.0) noexcept;
+private:
+    struct Slot;
+    std::array<std::unique_ptr<Slot>, maximumSimultaneousIRs> slots;
+    juce::AudioBuffer<float> wetAccumulator, dryCopy;
+    double currentSampleRate = 44100.0;
+    int preparedChannels = 2, preparedBlockSize = 512;
+    float currentWet = 1.0f;
+    double smoothingCoefficient = 1.0;
+    std::atomic<float> targetWet { 1.0f };
+    std::atomic<bool> bypassed { false };
+};
+} // namespace cabmicir
