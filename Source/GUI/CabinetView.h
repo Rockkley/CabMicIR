@@ -40,6 +40,7 @@ private:
     int micModel = 0; // 0 unknown, 1 pencil dynamic, 2 ball dynamic, 3 large condenser, 4 pencil condenser, 5 ribbon, 6 broadcast
     int selectedSlot = -1;
     int draggingMic = false;
+    juce::Point<float> dragOffset;
     std::function<void (int)> onSlotClicked;
 };
 } // namespace cabmicir
