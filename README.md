@@ -1,3 +1,167 @@
 # CabMicIR
 
-Initial repository bootstrap. Full source upload will follow.
+CabMicIR is an open-source JUCE audio plugin project for position-aware guitar cabinet impulse-response convolution. The intended product is one plugin that ships as VST3 and Standalone on Windows, macOS, and Linux, plus AU on macOS.
+
+> **Current status:** Steps 1–7 are implemented in source. The project includes the dual-microphone processor, convolution and delay engines, draggable cabinet UI, automatic position-based IR interpolation, manual blend controls, and WAV-path state persistence. The JUCE-independent CMake test target passes under GCC and Clang with AddressSanitizer and UndefinedBehaviorSanitizer. The full JUCE plugin build and host-level audio validation are still pending; this environment cannot fetch JUCE from GitHub.
+
+## Architecture
+
+There is exactly one plugin declaration and one plugin processor:
+
+```cmake
+juce_add_plugin(CabMicIR ...)
+```
+
+JUCE creates format-specific build products from that declaration. `PluginProcessor`, `PluginEditor`, `IRLibrary`, `PositionInterpolator`, `ConvolutionEngine`, `FractionalDelay`, and `CabinetView` are internal modules compiled into the same `CabMicIR` target; none is a separate plugin.
+
+## Source layout
+
+```text
+CabMicIR/
+├── .github/workflows/build.yml
+├── Source/
+│   ├── PluginProcessor.h/.cpp
+│   ├── PluginEditor.h/.cpp
+│   ├── IRLibrary.h/.cpp
+│   ├── PositionInterpolator.h/.cpp
+│   ├── ConvolutionEngine.h/.cpp
+│   ├── FractionalDelay.h/.cpp
+│   └── GUI/
+│       └── CabinetView.h/.cpp
+├── Tests/
+│   └── PositioningTests.cpp
+├── .gitignore
+├── CMakeLists.txt
+├── LICENSE
+└── README.md
+```
+
+## Requirements
+
+- CMake 3.22 or newer
+- C++20 toolchain
+- Git
+- Windows: Visual Studio 2022 with the Desktop development with C++ workload
+- macOS: Xcode command-line tools
+- Linux: GCC or Clang, ALSA/JACK, FreeType, X11 and OpenGL development packages
+
+JUCE 9.0.7 is fetched and pinned by CMake FetchContent. No JUCE submodule checkout is required.
+
+### Linux packages (Ubuntu 24.04)
+
+```bash
+sudo apt-get update
+sudo apt-get install --yes \
+  build-essential cmake git \
+  libasound2-dev libjack-jackd2-dev ladspa-sdk \
+  libfreetype6-dev libfontconfig1-dev \
+  libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+  libxinerama-dev libxrandr-dev libxrender-dev \
+  libglu1-mesa-dev mesa-common-dev
+```
+
+## Build
+
+Full plugin build (fetches JUCE 9.0.7):
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Run the standalone positioning tests without downloading JUCE:
+
+```bash
+cmake -S . -B build-tests -DCABMICIR_BUILD_PLUGIN=OFF -DBUILD_TESTING=ON
+cmake --build build-tests --parallel
+ctest --test-dir build-tests --output-on-failure
+```
+
+On macOS, the CI workflow builds a Universal binary:
+
+```bash
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+cmake --build build --config Release --parallel
+```
+
+Build products are written beneath `build/CabMicIR_artefacts/Release/`.
+
+## IR filename parsing and interpolation
+
+The default parser accepts WAV filenames such as `OD-M212-P50-DYN-57-P05-10-L.wav` (including uppercase `.WAV` and absolute paths). Other extensions are rejected. Its regex uses capture groups for amp family, cabinet, speaker, microphone, X, Y, and an optional suffix. Coordinates are parsed as numeric values; the `L` suffix is stored as a variant label and has no assumed acoustic meaning.
+
+Interpolation filters out disabled, excluded, and non-finite coordinate nodes, rejects invalid query coordinates and invalid coordinate tolerances, then applies the selected variant policy (`Exact`, `Prefer`, or `Ignore`). A complete four-corner cell uses bilinear weights. If any corner is absent, the implementation falls back to the configured K nearest nodes using Shepard IDW with power 2–4. Linear and square-root/equal-power weight curves are available; both are normalized to sum to one. A matching coordinate returns a single unit-weight node, while an unavailable microphone model returns `NoData`.
+
+## Convolution and depth delay (Step 3)
+
+`FractionalDelay` provides per-channel delay with four-point Lagrange interpolation and smoothed delay/gain changes. Its delay is specified in samples or milliseconds and is clamped to the prepared maximum. Prepare it before audio processing; `process()` performs no buffer resizing.
+
+`ConvolutionEngine` owns a fixed pool of up to eight JUCE partitioned convolvers. IR audio is supplied as in-memory buffers, so changing a selected IR set does not require disk access in the audio callback. The supplied non-negative blend weights are normalized; each slot's weight is sample-smoothed during transitions, while JUCE handles replacement of an IR inside an individual convolver. Dry/wet is smoothed, and bypass leaves the input untouched. Call `setImpulseResponses()` from a non-audio thread, not from `process()`.
+
+Depth-to-delay follows the requested acoustic path-length mapping (343 m/s):
+
+`delay_ms = (delta_Y / Y_units_per_meter) / 343.0 * 1000.0 + manual_trim_ms`
+
+A positive `delta_Y` means the microphone moved backward and therefore adds delay. The function returns the trim unchanged for invalid scale/coordinate inputs. The engine accepts mono or stereo IR buffers and supports mono or stereo processing. The dual-microphone processor integration is described below.
+
+## Processor integration (Step 4)
+
+`PluginProcessor` now owns two independent microphone paths. Each path has its own convolution pool and fractional delay, then applies smoothed gain, polarity, and pan before the two microphone signals are summed. The global dry/wet control uses an equal-power crossfade; output-gain changes are smoothed. Bypass is transparent. Until at least one microphone has an IR assigned, the processor also remains a transparent pass-through.
+
+The processor supports mono-in/mono-out, mono-in/stereo-out, and stereo-in/stereo-out. A mono input is duplicated for stereo processing; mono IRs can be used on either mono or stereo buses. The host parameter tree contains: `bypass`, `dryWet`, `outputGainDb`, plus `micA` and `micB` groups (`Enabled`, `X`, `Y`, `DepthCm`, `GainDb`, `Pan`, `Polarity`, `DelayMs`, `UseDepthDelay`). Position values are already host-automatable and saved in the project state; the next UI/interpolation stage will connect X/Y to the IR map.
+
+IR blends are assigned through `setMicImpulseResponses(microphoneIndex, responses)` from a control/message thread. Up to eight weighted IRs are accepted per microphone. Their buffers are retained so the engine can rebuild after a sample-rate or bus-layout change. The project state serializes APVTS parameters, a state-version marker, and the per-microphone WAV file paths. The editor attempts to restore existing files when opened; missing paths are retained and reported so they can be relinked.
+
+Depth delay uses centimeters behind the cabinet reference plane and adds the acoustic travel-time offset at 343 m/s. Both depth and manual delay are non-negative, matching the causal delay line. Manual delay is limited to 0–20 ms; depth is limited to 0–100 cm.
+
+## GitHub Actions
+
+The workflow runs a JUCE-independent positioning-test job on every push and pull request, then builds Windows x64, macOS Universal, and Linux x64. The platform jobs upload the generated plugin products as workflow artifacts. The independent test job can still run when JUCE download or a platform plugin build fails.
+
+## Licensing
+
+CabMicIR is licensed under the GNU Affero General Public License v3.0 only; see [LICENSE](LICENSE). JUCE 9.0.7 itself is separately dual-licensed under AGPLv3 or the commercial JUCE licence. If the project is distributed or used in a way that does not comply with the AGPLv3 option, a commercial JUCE licence may be required. Review the JUCE licence terms before distributing binaries: <https://github.com/juce-framework/JUCE/blob/9.0.7/LICENSE.md>.
+
+## Roadmap
+
+1. Repository structure, single-target CMake, CI workflow.
+2. IR filename parser, coordinate/variant model, sparse-grid bilinear + IDW interpolation, unit tests.
+3. Fractional delay, convolution engine, crossfading, and depth-to-delay mapping. (Implemented.)
+4. Processor routing, single/dual-mic parameters, pan, polarity, delay, and state persistence. (Implemented.)
+5. Cabinet view, draggable microphones, active IR weights, automatic position interpolation, and manual IR map editor.
+6. Edge cases, CPU optimisation, documentation, and polish. (Source implementation complete; full JUCE build still requires CI or a network-enabled build host.)
+
+## Step 5 — cabinet view and IR assignment UI
+
+The editor includes a top-down four-speaker cabinet sketch with draggable Mic A and Mic B markers. Dragging a marker updates the host-automatable X/Y parameters and recalculates blend weights when the loaded IR filenames contain compatible microphone and coordinate metadata. The editor exposes mic enable, gain, pan, depth, manual delay, depth-derived delay, polarity, global dry/wet, output gain, and bypass controls through APVTS attachments.
+
+WAV IRs can be loaded independently into either microphone (up to eight per mic). The loader decodes mono/stereo WAV data off the audio thread and assigns a normalized blend. The IR list displays parsed filename metadata when the filename matches the configured naming convention. Each row has a blend-weight override slider; changing it updates atomic target weights without rebuilding the convolution engines. Automatic position interpolation uses exact-coordinate matching, bilinear interpolation for complete four-corner cells, and IDW fallback for sparse maps. Clearing a mic removes its assigned IR set.
+
+To keep convolution replacement safe, the audio callback uses a non-blocking lock around the shared convolution engines. If an IR set is being replaced, that short processing chunk passes through rather than waiting on the message thread. This avoids blocking the real-time thread, at the cost of a brief transparent pass-through during a load or weight update.
+
+IR file paths are serialized per microphone. When the editor is recreated, existing files are reloaded; missing files are reported and their paths remain in the saved state for manual relinking.
+
+
+## Step 6 — interpolation, persistence, and hardening
+
+Dragging either microphone now triggers automatic IR interpolation when all loaded filenames follow the configured metadata convention and share a microphone model. The position interpolator chooses an exact match, a complete bilinear cell, or K-nearest inverse-distance weighting when the map is sparse. Variant selection prefers the first loaded IR's variant; unparseable or mixed-microphone sets retain their current manual weights rather than guessing.
+
+Interpolation updates the convolver slots' atomic target weights directly. It does not reload impulse responses or allocate memory in the audio callback. Weight transitions are smoothed by the convolution engine. Manual row sliders use the same lightweight weight-update path.
+
+The host state now stores each microphone's WAV paths in a versioned `IRFilePaths` subtree. When an editor is created, it reloads paths that still exist. Missing paths are reported and retained in the state so users can relink the source files. IR sample data remains cached in memory during the processor lifetime and is rebuilt for a new sample rate or bus layout.
+
+The WAV reader now requests the complete destination sample count (rather than the channel count), preventing truncated IR reads. Positioning tests, source-path checks, workflow YAML parsing, and the single-plugin-target check pass locally. The complete JUCE VST3/Standalone build has not been verified in this offline environment; CI on a network-enabled runner remains the authoritative full-build check.
+
+
+## Build configuration
+
+`CABMICIR_BUILD_PLUGIN` defaults to `ON` and controls whether CMake fetches JUCE and configures the plugin target. Set it to `OFF` to configure only the JUCE-independent C++ tests. The test executable is not a plugin target; the project still has exactly one `juce_add_plugin(CabMicIR ...)` declaration.
+
+
+## Step 9 — input validation and numeric hardening
+
+The IR filename parser now accepts only `.wav`/`.WAV` files, while still supporting absolute paths. It rejects unsupported extensions and coordinate strings that overflow numeric conversion. The convolution engine accumulates target blend weights in double precision before normalization, avoiding overflow when several large finite float weights are supplied. Added parser regression tests cover absolute paths, uppercase extensions, unsupported formats, and numeric overflow.
