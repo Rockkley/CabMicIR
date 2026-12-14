@@ -196,7 +196,7 @@ void CabinetView::updateMicFromPoint (juce::Point<float> point)
 {
     const auto front = cabinetFront();
     const auto x = juce::jlimit (0.0f, 100.0f, (point.x - front.getX()) / front.getWidth() * 100.0f);
-    const auto depth = juce::jlimit (0.0f, 100.0f, (point.y - front.getBottom() - 25.0f) / 0.78f);
+    const auto depth = juce::jlimit (0.0f, 100.0f, (point.y - front.getBottom() - 16.0f) / 0.44f);
     setParameter ("micAX", x);
     setParameter ("micADepthCm", depth);
     repaint();
@@ -206,10 +206,11 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
 {
     const auto p = event.position;
     const auto mic = micPoint();
-    if (p.getDistanceFrom (mic) < 42.0f || (p.x > mic.x - 28.0f && p.x < mic.x + 28.0f
-        && p.y > mic.y - 65.0f && p.y < mic.y + 70.0f))
+    const auto micBounds = juce::Rectangle<float> (mic.x - 58.0f, mic.y - 230.0f, 116.0f, 245.0f);
+    if (micBounds.contains (p))
     {
         draggingMic = true;
+        dragOffset = mic - p;
         setMouseCursor (juce::MouseCursor::DraggingHandCursor);
         return;
     }
@@ -229,12 +230,13 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
 void CabinetView::mouseDrag (const juce::MouseEvent& event)
 {
     if (draggingMic)
-        updateMicFromPoint (event.position);
+        updateMicFromPoint (event.position + dragOffset);
 }
 
 void CabinetView::mouseUp (const juce::MouseEvent&)
 {
     draggingMic = false;
+    dragOffset = {};
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 } // namespace cabmicir
