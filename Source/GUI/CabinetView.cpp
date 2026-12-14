@@ -178,6 +178,13 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) 
         return;
     }
 
+    // Vector-only ribbon silhouette still sits on the same movable floor stand.
+    g.setColour (juce::Colour (0xffaeb7c0));
+    g.drawLine (anchor.x, anchor.y - 4.0f, anchor.x, anchor.y + 42.0f, 2.5f);
+    g.drawLine (anchor.x, anchor.y + 42.0f, anchor.x - 24.0f, anchor.y + 55.0f, 2.5f);
+    g.drawLine (anchor.x, anchor.y + 42.0f, anchor.x + 24.0f, anchor.y + 55.0f, 2.5f);
+    g.drawLine (anchor.x, anchor.y + 42.0f, anchor.x, anchor.y + 58.0f, 2.5f);
+
     const auto bodyW = micModel == 5 ? 38.0f : (micModel == 2 ? 25.0f : (micModel == 4 ? 15.0f : 20.0f));
     const auto bodyH = micModel == 5 ? 66.0f : (micModel == 4 ? 58.0f : 46.0f);
     const auto x = anchor.x - bodyW * 0.5f;
