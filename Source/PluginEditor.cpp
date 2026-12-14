@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <limits>
 
 namespace
 {
@@ -64,7 +65,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         sliderAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
             processor.parameters, ids[i], *sliders[i]);
     }
-    xSlider.onValueChange = [this] { applyPositionBlend(); cabinetView.repaint(); };
+    xSlider.onValueChange = [this] { applyPositionBlend(); if (autoMicSelection) updateMicShapeFromAuto(); cabinetView.repaint(); };
     depthSlider.onValueChange = [this] { cabinetView.repaint(); };
 
     addAndMakeVisible (enableMicButton);
@@ -97,6 +98,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             slotPaths[static_cast<std::size_t> (i)] = emptySlotPath;
             rebuildImpulseSet();
             refreshSlotList();
+            if (autoMicSelection) updateMicShapeFromAuto();
             statusLabel.setText ("IR point " + juce::String (i + 1) + " cleared.", juce::dontSendNotification);
         };
         addAndMakeVisible (clearButtons[index]);
@@ -352,17 +354,25 @@ int CabMicIRAudioProcessorEditor::detectMicShape (const juce::String& filename) 
 
 void CabMicIRAudioProcessorEditor::updateMicShapeFromAuto()
 {
-    autoMicShape = 0;
-    // Prefer the selected point's name; otherwise use the first loaded IR.
-    if (selectedSlot >= 0 && slotResponses[static_cast<std::size_t> (selectedSlot)] != nullptr)
-        autoMicShape = detectMicShape (slotNames[static_cast<std::size_t> (selectedSlot)]);
-    else
-        for (const auto& name : slotNames)
-            if (name != "No impulse loaded")
-            {
-                autoMicShape = detectMicShape (name);
-                break;
-            }
+    const auto x = audioProcessor.parameters.getRawParameterValue ("micAX")->load();
+    const auto spacing = 100.0f / 6.0f;
+    int bestSlot = -1;
+    auto bestDistance = std::numeric_limits<float>::max();
+
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        if (slotResponses[static_cast<std::size_t> (slot)] == nullptr)
+            continue;
+        const auto pointX = spacing * static_cast<float> (slot);
+        const auto distance = std::abs (x - pointX);
+        if (distance < bestDistance)
+        {
+            bestDistance = distance;
+            bestSlot = slot;
+        }
+    }
+
+    autoMicShape = bestSlot >= 0 ? detectMicShape (slotNames[static_cast<std::size_t> (bestSlot)]) : 0;
     cabinetView.setMicModel (autoMicShape);
 }
 
