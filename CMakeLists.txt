@@ -1,0 +1,90 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(CabMicIR VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(CABMICIR_BUILD_PLUGIN "Build the JUCE VST3/AU/Standalone plugin" ON)
+
+if(CABMICIR_BUILD_PLUGIN)
+    include(FetchContent)
+    set(JUCE_BUILD_EXTRAS OFF CACHE BOOL "Disable JUCE extras" FORCE)
+    set(JUCE_BUILD_EXAMPLES OFF CACHE BOOL "Disable JUCE examples" FORCE)
+    set(JUCE_ENABLE_MODULE_SOURCE_GROUPS ON)
+
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG        9.0.7
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+
+    set(CABMICIR_FORMATS VST3 Standalone)
+    if(APPLE)
+        list(APPEND CABMICIR_FORMATS AU)
+    endif()
+
+    juce_add_plugin(CabMicIR
+        COMPANY_NAME                "CabMicIR"
+        BUNDLE_ID                   "org.cabmicir.plugin"
+        PLUGIN_MANUFACTURER_CODE    CmIr
+        PLUGIN_CODE                 CbMi
+        PRODUCT_NAME                "CabMicIR"
+        DESCRIPTION                 "Position-aware guitar cabinet impulse response convolution"
+        FORMATS                     ${CABMICIR_FORMATS}
+        IS_SYNTH                    FALSE
+        NEEDS_MIDI_INPUT            FALSE
+        NEEDS_MIDI_OUTPUT           FALSE
+        IS_MIDI_EFFECT              FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+        COPY_PLUGIN_AFTER_BUILD     FALSE
+        VST3_CATEGORIES             Fx
+        AU_MAIN_TYPE                kAudioUnitType_Effect
+    )
+
+    juce_generate_juce_header(CabMicIR)
+    target_sources(CabMicIR PRIVATE
+        Source/PluginProcessor.cpp Source/PluginProcessor.h
+        Source/PluginEditor.cpp Source/PluginEditor.h
+        Source/IRLibrary.cpp Source/IRLibrary.h
+        Source/PositionInterpolator.cpp Source/PositionInterpolator.h
+        Source/ConvolutionEngine.cpp Source/ConvolutionEngine.h
+        Source/FractionalDelay.cpp Source/FractionalDelay.h
+        Source/GUI/CabinetView.cpp Source/GUI/CabinetView.h
+    )
+    target_compile_definitions(CabMicIR PUBLIC
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
+    )
+    target_link_libraries(CabMicIR
+        PRIVATE juce::juce_audio_utils juce::juce_dsp
+        PUBLIC juce::juce_recommended_config_flags
+               juce::juce_recommended_lto_flags
+               juce::juce_recommended_warning_flags
+    )
+    if(MSVC)
+        target_compile_options(CabMicIR PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(CabMicIR PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    set_target_properties(CabMicIR PROPERTIES FOLDER "CabMicIR")
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(CabMicIRPositioningTests
+        Tests/PositioningTests.cpp
+        Source/IRLibrary.cpp
+        Source/PositionInterpolator.cpp
+    )
+    target_include_directories(CabMicIRPositioningTests PRIVATE Source)
+    target_compile_features(CabMicIRPositioningTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(CabMicIRPositioningTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(CabMicIRPositioningTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME CabMicIR.Positioning COMMAND CabMicIRPositioningTests)
+endif()
