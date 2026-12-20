@@ -36,6 +36,14 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         cabinetView.setSelectedSlot (slot);
         refreshSlotList();
     });
+    cabinetView.setMicMoveCallback ([this]
+    {
+        const auto* x = audioProcessor.parameters.getRawParameterValue ("micAX");
+        const auto* y = audioProcessor.parameters.getRawParameterValue ("micAY");
+        lastMicX = x != nullptr ? x->load() : 50.0f;
+        lastMicY = y != nullptr ? y->load() : 50.0f;
+        applyPositionBlend();
+    });
     cabinetView.setSlotMoveCallback ([this] (int slot, float angle)
     {
         if (slot < 0 || slot >= slotCount) return;
@@ -139,6 +147,27 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 
     rebuildImpulseSet();
     refreshSlotList();
+
+    const auto* initialX = audioProcessor.parameters.getRawParameterValue ("micAX");
+    const auto* initialY = audioProcessor.parameters.getRawParameterValue ("micAY");
+    lastMicX = initialX != nullptr ? initialX->load() : 50.0f;
+    lastMicY = initialY != nullptr ? initialY->load() : 50.0f;
+    startTimerHz (30);
+}
+
+void CabMicIRAudioProcessorEditor::timerCallback()
+{
+    const auto* xParameter = audioProcessor.parameters.getRawParameterValue ("micAX");
+    const auto* yParameter = audioProcessor.parameters.getRawParameterValue ("micAY");
+    const auto x = xParameter != nullptr ? xParameter->load() : 50.0f;
+    const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
+    if (std::abs (x - lastMicX) > 0.001f || std::abs (y - lastMicY) > 0.001f)
+    {
+        lastMicX = x;
+        lastMicY = y;
+        cabinetView.repaint();
+        applyPositionBlend();
+    }
 }
 
 void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label& label, const juce::String& caption)
