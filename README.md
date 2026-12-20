@@ -1,5 +1,4 @@
-# CabMicIR
-
+# CabMicIR Radial
 CabMicIR is an open-source JUCE audio plugin project for position-aware guitar cabinet impulse-response convolution. The intended product is one plugin that ships as VST3 and Standalone on Windows, macOS, and Linux, plus AU on macOS.
 
 > **Current status:** The editor uses one shared circular 2D speaker/IR field with up to eight WAV impulse responses placed at adjustable angles. Mic A and Mic B have separate draggable X/Y markers and independently normalized IR blends. Each microphone has its own convolution engine, depth/manual delay, gain, pan, polarity, enable state, and host automation. Both positions, the shared IR file paths, and per-slot angles are stored in the DAW project state. Depth is controlled per mic and is converted to acoustic travel time at 343 m/s.
