@@ -125,4 +125,29 @@ if(BUILD_TESTING)
         target_compile_options(CabMicIRPositioningTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME CabMicIR.Positioning COMMAND CabMicIRPositioningTests)
+
+    # Exercise the actual processor code against JUCE, including host-state recall,
+    # sample-rate changes, IR blend persistence, finite audio output and bypass.
+    if(CABMICIR_BUILD_PLUGIN)
+        add_executable(CabMicIRProcessorSmokeTests
+            Tests/ProcessorSmokeTests.cpp
+        )
+        target_include_directories(CabMicIRProcessorSmokeTests PRIVATE Source)
+        target_compile_features(CabMicIRProcessorSmokeTests PRIVATE cxx_std_20)
+        target_compile_definitions(CabMicIRProcessorSmokeTests PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0
+            JucePlugin_Name="CabMicIR"
+        )
+        target_link_libraries(CabMicIRProcessorSmokeTests PRIVATE
+            CabMicIR
+            juce::juce_audio_utils
+            juce::juce_dsp
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+        )
+        add_test(NAME CabMicIR.ProcessorSmoke COMMAND CabMicIRProcessorSmokeTests)
+        set_tests_properties(CabMicIR.ProcessorSmoke PROPERTIES TIMEOUT 60)
+    endif()
 endif()
