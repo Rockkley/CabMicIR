@@ -51,28 +51,39 @@ int main()
         "__CABMICIR_EMPTY_SLOT__"
     };
     processor->setMicIRFilePaths (0, storedPaths);
+    processor->setMicIRFilePaths (1, storedPaths);
     const std::vector<float> storedAngles { 12.5f, 64.0f, 111.0f, 156.0f, 205.0f, 251.0f, 310.0f };
     processor->setMicIRFileAngles (0, storedAngles);
+    processor->setMicIRFileAngles (1, storedAngles);
 
     juce::MemoryBlock state;
     processor->getStateInformation (state);
     processor->setMicIRFilePaths (0, {});
+    processor->setMicIRFilePaths (1, {});
     processor->setMicIRFileAngles (0, {});
+    processor->setMicIRFileAngles (1, {});
     setParameter (*processor, "micModel", 0.0f);
     processor->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
 
     check (std::abs (processor->parameters.getRawParameterValue ("micModel")->load() - 5.0f) < 0.01f,
            "microphone model choice is restored from host state");
-    check (processor->getMicIRFilePaths (0) == storedPaths,
-           "missing and empty IR slot paths are preserved in host state");
-    check (processor->getMicIRFileAngles (0) == storedAngles,
-           "custom polar positions for IR points are preserved in host state");
+    check (processor->getMicIRFilePaths (0) == storedPaths
+           && processor->getMicIRFilePaths (1) == storedPaths,
+           "missing and empty IR slot paths are preserved for both microphone paths");
+    check (processor->getMicIRFileAngles (0) == storedAngles
+           && processor->getMicIRFileAngles (1) == storedAngles,
+           "custom polar IR positions are preserved for both microphone paths");
 
     constexpr int blockSize = 512;
     processor->setMicIRFileAngles (0, { 0.0f, 180.0f });
+    processor->setMicIRFileAngles (1, { 0.0f, 180.0f });
     processor->setMicIRSlotIndices (0, { 0, 1 });
+    processor->setMicIRSlotIndices (1, { 0, 1 });
     setParameter (*processor, "micAX", 100.0f);
     setParameter (*processor, "micAY", 50.0f);
+    setParameter (*processor, "micBX", 0.0f);
+    setParameter (*processor, "micBY", 50.0f);
+    setParameter (*processor, "micBEnabled", 1.0f);
     processor->prepareToPlay (48000.0, blockSize);
 
     cabmicir::WeightedImpulseResponse mainIR;
@@ -91,12 +102,17 @@ int main()
     silentIR.audio.clear();
 
     check (processor->setMicImpulseResponses (0, { mainIR, silentIR }),
-           "two test impulse responses are accepted");
+           "Mic A accepts two test impulse responses");
+    check (processor->setMicImpulseResponses (1, { silentIR, mainIR }),
+           "Mic B accepts its own independent impulse-response set");
     processor->setMicImpulseResponseWeights (0, { 1.0f, 0.0f });
+    processor->setMicImpulseResponseWeights (1, { 0.0f, 1.0f });
+    check (processor->hasMicImpulseResponses (0) && processor->hasMicImpulseResponses (1),
+           "both microphone convolution engines can be active independently");
 
-    // Force a full engine rebuild at a different sample rate. The microphone is
-    // parked beside the east IR point; the audio-thread radial blend must keep that
-    // impulse dominant without relying on an open editor window.
+    // Force a full engine rebuild at a different sample rate. Mic A is beside the
+    // east IR point and Mic B beside the west point; each audio-thread blend must
+    // select its own dominant impulse with the editor closed.
     processor->releaseResources();
     processor->prepareToPlay (96000.0, blockSize);
     std::this_thread::sleep_for (std::chrono::milliseconds (350));
