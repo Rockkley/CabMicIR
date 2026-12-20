@@ -102,7 +102,7 @@ void CabinetView::paint (juce::Graphics& g)
     g.drawText ("SPEAKER / IR FIELD", 0, 8, getWidth(), 18, juce::Justification::centred);
     g.setColour (muted);
     g.setFont (juce::Font (10.0f));
-    g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE MIC A / MIC B INSIDE THE FIELD",
+    g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE THE MICROPHONE INSIDE THE FIELD",
                 4, getHeight() - 22, getWidth() - 8, 16, juce::Justification::centred);
 
     // Draw only occupied IR positions. Each point's halo shows its current blend share.
@@ -114,8 +114,7 @@ void CabinetView::paint (juce::Graphics& g)
 
         const auto point = slotPoint (i);
         const auto weightA = juce::jlimit (0.0f, 1.0f, slotWeights[0][index]);
-        const auto weightB = juce::jlimit (0.0f, 1.0f, slotWeights[1][index]);
-        const auto weight = std::max (weightA, weightB);
+        const auto weight = weightA;
         const auto selected = selectedSlot == i;
         const auto solo = slotSolo[index];
         const auto muted = slotMute[index];
@@ -123,17 +122,10 @@ void CabinetView::paint (juce::Graphics& g)
             : (solo ? juce::Colour (0xffffd36e)
                     : (selected ? goldBright : juce::Colour (0xffc9d2dc)));
         const auto glowA = 10.0f + 17.0f * std::sqrt (weightA);
-        const auto glowB = 10.0f + 17.0f * std::sqrt (weightB);
         if (weightA > 0.001f)
         {
             g.setColour (gold.withAlpha (0.08f + 0.22f * weightA));
             g.fillEllipse (point.x - glowA, point.y - glowA, glowA * 2.0f, glowA * 2.0f);
-        }
-        if (weightB > 0.001f)
-        {
-            g.setColour (juce::Colour (0xff75c9ff).withAlpha (0.07f + 0.20f * weightB));
-            g.fillEllipse (point.x - glowB + 4.0f, point.y - glowB + 4.0f,
-                           glowB * 2.0f, glowB * 2.0f);
         }
 
         g.setColour (pointColour);
@@ -153,10 +145,6 @@ void CabinetView::paint (juce::Graphics& g)
             g.setColour (goldBright);
             g.drawText ("A " + juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
                         juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
-                        juce::Justification::centred);
-            g.setColour (juce::Colour (0xff75c9ff));
-            g.drawText ("B " + juce::String (juce::roundToInt (weightB * 100.0f)) + "%",
-                        juce::Rectangle<float> (point.x - 29.0f, point.y + 23.0f, 58.0f, 11.0f),
                         juce::Justification::centred);
         }
     }
