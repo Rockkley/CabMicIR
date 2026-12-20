@@ -46,12 +46,20 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     micModelBox.setSelectedId (1, juce::dontSendNotification);
     micModelBox.onChange = [this]
     {
-        const auto id = micModelBox.getSelectedId();
-        autoMicSelection = id == 1;
-        const auto shape = id == 8 ? 0 : juce::jlimit (0, 6, id - 1);
-        cabinetView.setMicModel (autoMicSelection ? autoMicShape : shape);
+        const auto selectedModel = juce::jlimit (0, 7, micModelBox.getSelectedId() - 1);
+        autoMicSelection = selectedModel == 0;
+        if (autoMicSelection)
+            updateMicShapeFromAuto();
+        else
+            cabinetView.setMicModel (selectedModel == 7 ? 0 : selectedModel);
     };
     addAndMakeVisible (micModelBox);
+    micModelAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
+        processor.parameters, "micModel", micModelBox);
+    const auto restoredMicModel = juce::jlimit (0, 7, static_cast<int> (
+        std::lround (processor.parameters.getRawParameterValue ("micModel")->load())));
+    autoMicSelection = restoredMicModel == 0;
+    cabinetView.setMicModel (autoMicSelection ? autoMicShape : (restoredMicModel == 7 ? 0 : restoredMicModel));
 
     const std::array<juce::Slider*, 4> sliders { &xSlider, &depthSlider, &wetSlider, &outputSlider };
     const std::array<juce::Label*, 4> labels { &xLabel, &depthLabel, &wetLabel, &outputLabel };
@@ -117,9 +125,17 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         if (path.isEmpty() || path == emptySlotPath) continue;
         juce::File file (path);
         if (file.existsAsFile())
+        {
             loadIRIntoSlot (i, file);
+        }
         else
+        {
+            // Do not discard an unresolved path: it is still useful to the user when
+            // the drive is mounted again or the session is opened on another machine.
+            slotPaths[static_cast<std::size_t> (i)] = path;
+            slotNames[static_cast<std::size_t> (i)] = "Missing — " + file.getFileName();
             statusLabel.setText ("A saved IR file is missing: " + file.getFileName(), juce::dontSendNotification);
+        }
     }
     rebuildImpulseSet();
     refreshSlotList();
@@ -322,7 +338,12 @@ void CabMicIRAudioProcessorEditor::refreshSlotList()
     {
         const auto index = static_cast<std::size_t> (i);
         const auto loaded = slotResponses[index] != nullptr;
-        const auto name = loaded ? slotNames[index] : "No impulse loaded";
+        const auto hasMissingPath = ! loaded && slotPaths[index].isNotEmpty()
+            && slotPaths[index] != emptySlotPath;
+        const auto missingName = hasMissingPath
+            ? "Missing — " + juce::File (slotPaths[index]).getFileName()
+            : juce::String ("No impulse loaded");
+        const auto name = loaded ? slotNames[index] : missingName;
         slotLabels[index].setText (juce::String (i + 1) + "  ·  " + name, juce::dontSendNotification);
         cabinetView.setSlotName (i, loaded ? name : "Empty");
     }
