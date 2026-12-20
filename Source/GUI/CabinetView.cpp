@@ -46,13 +46,14 @@ juce::Point<float> CabinetView::slotPoint (int slot) const
     return { centre.x + std::cos (angle) * radius, centre.y + std::sin (angle) * radius };
 }
 
-juce::Point<float> CabinetView::micPoint() const
+juce::Point<float> CabinetView::micPoint (int microphoneIndex) const
 {
     const auto centre = fieldCentre();
     const auto radius = fieldRadius() * 0.78f;
-    const auto* xParameter = parameters.getRawParameterValue ("micAX");
-    const auto* yParameter = parameters.getRawParameterValue ("micAY");
-    const auto x = xParameter != nullptr ? xParameter->load() : 50.0f;
+    const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+    const auto* xParameter = parameters.getRawParameterValue (prefix + "X");
+    const auto* yParameter = parameters.getRawParameterValue (prefix + "Y");
+    const auto x = xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
     const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
     return { centre.x + (x - 50.0f) * 0.02f * radius,
              centre.y + (y - 50.0f) * 0.02f * radius };
@@ -111,14 +112,22 @@ void CabinetView::paint (juce::Graphics& g)
             continue;
 
         const auto point = slotPoint (i);
-        const auto weight = juce::jlimit (0.0f, 1.0f, slotWeights[index]);
+        const auto weightA = juce::jlimit (0.0f, 1.0f, slotWeights[0][index]);
+        const auto weightB = juce::jlimit (0.0f, 1.0f, slotWeights[1][index]);
+        const auto weight = std::max (weightA, weightB);
         const auto selected = selectedSlot == i;
-        const auto glowRadius = 13.0f + 19.0f * std::sqrt (weight);
-        if (weight > 0.001f)
+        const auto glowA = 10.0f + 17.0f * std::sqrt (weightA);
+        const auto glowB = 10.0f + 17.0f * std::sqrt (weightB);
+        if (weightA > 0.001f)
         {
-            g.setColour (gold.withAlpha (0.08f + 0.22f * weight));
-            g.fillEllipse (point.x - glowRadius, point.y - glowRadius,
-                           glowRadius * 2.0f, glowRadius * 2.0f);
+            g.setColour (gold.withAlpha (0.08f + 0.22f * weightA));
+            g.fillEllipse (point.x - glowA, point.y - glowA, glowA * 2.0f, glowA * 2.0f);
+        }
+        if (weightB > 0.001f)
+        {
+            g.setColour (juce::Colour (0xff75c9ff).withAlpha (0.07f + 0.20f * weightB));
+            g.fillEllipse (point.x - glowB + 4.0f, point.y - glowB + 4.0f,
+                           glowB * 2.0f, glowB * 2.0f);
         }
 
         g.setColour (selected ? goldBright : juce::Colour (0xffc9d2dc));
@@ -134,22 +143,31 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Justification::centred);
         if (weight > 0.005f)
         {
+            g.setFont (juce::Font (8.5f, juce::Font::bold));
             g.setColour (goldBright);
-            g.setFont (juce::Font (9.0f, juce::Font::bold));
-            g.drawText (juce::String (juce::roundToInt (weight * 100.0f)) + "%",
-                        juce::Rectangle<float> (point.x - 22.0f, point.y + 13.0f, 44.0f, 13.0f),
+            g.drawText ("A " + juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
+                        juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
+                        juce::Justification::centred);
+            g.setColour (juce::Colour (0xff75c9ff));
+            g.drawText ("B " + juce::String (juce::roundToInt (weightB * 100.0f)) + "%",
+                        juce::Rectangle<float> (point.x - 29.0f, point.y + 23.0f, 58.0f, 11.0f),
                         juce::Justification::centred);
         }
     }
 
-    const auto mic = micPoint();
-    g.setColour (juce::Colours::black.withAlpha (0.35f));
-    g.fillEllipse (mic.x - 23.0f, mic.y + 13.0f, 46.0f, 12.0f);
-    drawMicrophone (g, mic);
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    {
+        const auto mic = micPoint (microphoneIndex);
+        g.setColour (juce::Colours::black.withAlpha (0.35f));
+        g.fillEllipse (mic.x - 23.0f, mic.y + 13.0f, 46.0f, 12.0f);
+        drawMicrophone (g, mic, microphoneIndex);
+    }
 }
 
-void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) const
+void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor, int microphoneIndex) const
 {
+    const auto micColour = microphoneIndex == 0
+        ? goldBright : juce::Colour (0xff75c9ff);
     g.setColour (juce::Colour (0xffdce3ea));
     g.drawLine (anchor.x, anchor.y + 5.0f, anchor.x, anchor.y + 26.0f, 3.0f);
     g.drawLine (anchor.x, anchor.y + 25.0f, anchor.x - 15.0f, anchor.y + 35.0f, 2.5f);
@@ -158,7 +176,7 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) 
 
     g.setColour (juce::Colour (0xff11161b).withAlpha (0.9f));
     g.fillRoundedRectangle (anchor.x - 8.0f, anchor.y - 24.0f, 16.0f, 30.0f, 7.0f);
-    g.setColour (goldBright);
+    g.setColour (micColour);
     g.drawRoundedRectangle (anchor.x - 8.0f, anchor.y - 24.0f, 16.0f, 30.0f, 7.0f, 1.6f);
     g.setColour (juce::Colour (0xffaeb9c5));
     for (int line = 0; line < 5; ++line)
@@ -166,13 +184,15 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) 
         const auto y = anchor.y - 19.0f + static_cast<float> (line) * 4.0f;
         g.drawLine (anchor.x - 4.0f, y, anchor.x + 4.0f, y, 0.7f);
     }
-    g.setColour (gold.withAlpha (0.15f));
+    g.setColour (micColour.withAlpha (0.15f));
     g.fillEllipse (anchor.x - 17.0f, anchor.y - 33.0f, 34.0f, 34.0f);
-    g.setColour (gold);
+    g.setColour (micColour);
     g.drawEllipse (anchor.x - 17.0f, anchor.y - 33.0f, 34.0f, 34.0f, 1.2f);
     g.setColour (text);
     g.setFont (juce::Font (10.0f, juce::Font::bold));
-    g.drawText ("MIC", anchor.x - 24.0f, anchor.y + 39.0f, 48.0f, 14.0f, juce::Justification::centred);
+    g.drawText (microphoneIndex == 0 ? "MIC A" : "MIC B",
+                anchor.x - 28.0f, anchor.y + 39.0f, 56.0f, 14.0f,
+                juce::Justification::centred);
 }
 
 void CabinetView::setParameter (const juce::String& id, float value)
@@ -185,7 +205,7 @@ void CabinetView::setParameter (const juce::String& id, float value)
     }
 }
 
-void CabinetView::updateMicFromPoint (juce::Point<float> point)
+void CabinetView::updateMicFromPoint (int microphoneIndex, juce::Point<float> point)
 {
     const auto centre = fieldCentre();
     const auto maxRadius = fieldRadius() * 0.78f;
@@ -196,9 +216,10 @@ void CabinetView::updateMicFromPoint (juce::Point<float> point)
 
     const auto x = juce::jlimit (0.0f, 100.0f, 50.0f + (delta.x / maxRadius) * 50.0f);
     const auto y = juce::jlimit (0.0f, 100.0f, 50.0f + (delta.y / maxRadius) * 50.0f);
-    setParameter ("micAX", x);
-    setParameter ("micAY", y);
-    if (onMicMoved) onMicMoved();
+    const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+    setParameter (prefix + "X", x);
+    setParameter (prefix + "Y", y);
+    if (onMicMoved) onMicMoved (microphoneIndex);
     repaint();
 }
 
@@ -222,10 +243,11 @@ void CabinetView::setSlotName (int slot, const juce::String& name)
     repaint();
 }
 
-void CabinetView::setSlotWeight (int slot, float weight)
+void CabinetView::setSlotWeight (int slot, float weight, int microphoneIndex)
 {
-    if (slot < 0 || slot >= 8) return;
-    slotWeights[static_cast<std::size_t> (slot)] = juce::jlimit (0.0f, 1.0f, weight);
+    if (slot < 0 || slot >= 8 || microphoneIndex < 0 || microphoneIndex >= 2) return;
+    slotWeights[static_cast<std::size_t> (microphoneIndex)][static_cast<std::size_t> (slot)]
+        = juce::jlimit (0.0f, 1.0f, weight);
     repaint();
 }
 
@@ -263,11 +285,16 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
         }
     }
 
-    if (point.getDistanceFrom (micPoint()) <= 32.0f)
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
     {
-        draggingMic = true;
-        dragOffset = micPoint() - point;
-        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        const auto mic = micPoint (microphoneIndex);
+        if (point.getDistanceFrom (mic) <= 32.0f)
+        {
+            draggingMic = microphoneIndex;
+            dragOffset = mic - point;
+            setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+            return;
+        }
     }
 }
 
@@ -275,14 +302,14 @@ void CabinetView::mouseDrag (const juce::MouseEvent& event)
 {
     if (draggingSlot >= 0)
         updateSlotFromPoint (draggingSlot, event.position);
-    else if (draggingMic)
-        updateMicFromPoint (event.position + dragOffset);
+    else if (draggingMic >= 0)
+        updateMicFromPoint (draggingMic, event.position + dragOffset);
 }
 
 void CabinetView::mouseUp (const juce::MouseEvent&)
 {
     draggingSlot = -1;
-    draggingMic = false;
+    draggingMic = -1;
     dragOffset = {};
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
