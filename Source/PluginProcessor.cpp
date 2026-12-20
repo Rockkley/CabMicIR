@@ -69,8 +69,8 @@ void CabMicIRAudioProcessor::prepareToPlay(double sampleRate, int maximumExpecte
     currentSampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
     const int maximumBlockSamples = juce::jmax(1, maximumExpectedSamplesPerBlock);
     dryBuffer_.setSize(2, maximumBlockSamples, false, false, true);
-    micABuffer_.setSize(2, blockSize, false, false, true);
-    micBBuffer_.setSize(2, blockSize, false, false, true);
+    micABuffer_.setSize(2, maximumBlockSamples, false, false, true);
+    micBBuffer_.setSize(2, maximumBlockSamples, false, false, true);
 
     for (int i = 0; i < 2; ++i) {
         convolution_[static_cast<std::size_t>(i)].prepare(currentSampleRate_, maximumBlockSamples);
