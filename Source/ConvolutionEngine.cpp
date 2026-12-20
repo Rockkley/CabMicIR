@@ -10,6 +10,7 @@ struct ConvolutionEngine::Slot {
     FractionalDelay spatialDelay;
     std::atomic<float> targetPan { 0.0f };
     float currentPan = 0.0f;
+    std::atomic<bool> invertPhase { false };
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -101,11 +102,12 @@ void ConvolutionEngine::setTargetWeights (
 }
 void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
 
-void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan) noexcept
+void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan, bool invertPhase) noexcept
 {
     if (index >= slots.size()) return;
     slots[index]->spatialDelay.setGain (gain);
     slots[index]->spatialDelay.setDelayMs (delayMs);
+    slots[index]->invertPhase.store (invertPhase, std::memory_order_release);
     slots[index]->targetPan.store (juce::jlimit (-1.0f, 1.0f, std::isfinite (pan) ? pan : 0.0f),
                                    std::memory_order_release);
 }
@@ -148,6 +150,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         auto weight = slot->currentWeight;
         auto pan = slot->currentPan;
         const auto panTarget = slot->targetPan.load (std::memory_order_acquire);
+        const auto phase = slot->invertPhase.load (std::memory_order_acquire) ? -1.0f : 1.0f;
         for (int s = 0; s < samples; ++s) {
             weight += (target - weight) * static_cast<float> (smoothingCoefficient);
             pan += (panTarget - pan) * static_cast<float> (smoothingCoefficient);
@@ -156,7 +159,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             for (int ch = 0; ch < channels; ++ch)
             {
                 const auto channelPan = ch == 0 ? panGains[0] : panGains[1];
-                destination[ch][s] += source[ch][s] * channelPan * weight;
+                destination[ch][s] += source[ch][s] * channelPan * weight * phase;
             }
         }
         if (std::abs (target - weight) < 1.0e-6f)
