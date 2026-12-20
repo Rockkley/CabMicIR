@@ -106,7 +106,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         }
 
         auto& enabledButton = micEnabledButtons[static_cast<std::size_t> (microphoneIndex)];
-        enabledButton.setButtonText (microphoneIndex == 0 ? "Mic A ON" : "Mic B ON");
+        enabledButton.setButtonText ("MIC ON");
         enabledButton.setClickingTogglesState (true);
         addAndMakeVisible (enabledButton);
         buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U] =
@@ -276,7 +276,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     rebuildImpulseSet();
     refreshSlotList();
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto index = static_cast<std::size_t> (microphoneIndex);
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
@@ -291,7 +291,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 void CabMicIRAudioProcessorEditor::timerCallback()
 {
     bool positionChanged = false;
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto index = static_cast<std::size_t> (microphoneIndex);
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
@@ -509,7 +509,7 @@ void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
         angles.push_back (slotAngles[i]);
     }
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         audioProcessor.setMicIRSlotIndices (microphoneIndex, responseSlots);
         if (responses.empty())
@@ -535,7 +535,7 @@ void CabMicIRAudioProcessorEditor::storeSlotMetadata()
         paths.push_back (slotPaths[i].isNotEmpty() ? slotPaths[i] : juce::String (emptySlotPath));
         angles.push_back (slotAngles[i]);
     }
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
         audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
@@ -566,7 +566,7 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
     settings.maximumDelayMs = 12.0;
     settings.minimumGainAtCentre = 0.20;
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
         const auto* xParameter = audioProcessor.parameters.getRawParameterValue (prefix + "X");
