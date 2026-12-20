@@ -72,6 +72,8 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/PositionInterpolator.cpp
             Source/PositionInterpolator.h
             Source/ConvolutionEngine.cpp
+            Source/RadialMixer.cpp
+            Source/RadialMixer.h
             Source/ConvolutionEngine.h
             Source/FractionalDelay.cpp
             Source/FractionalDelay.h
@@ -116,6 +118,7 @@ if(BUILD_TESTING)
         Tests/PositioningTests.cpp
         Source/IRLibrary.cpp
         Source/PositionInterpolator.cpp
+        Source/RadialMixer.cpp
     )
     target_include_directories(CabMicIRPositioningTests PRIVATE Source)
     target_compile_features(CabMicIRPositioningTests PRIVATE cxx_std_20)
@@ -125,4 +128,17 @@ if(BUILD_TESTING)
         target_compile_options(CabMicIRPositioningTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME CabMicIR.Positioning COMMAND CabMicIRPositioningTests)
+
+    add_executable(CabMicIRRadialMixerTests
+        Tests/RadialMixerTests.cpp
+        Source/RadialMixer.cpp
+    )
+    target_include_directories(CabMicIRRadialMixerTests PRIVATE Source)
+    target_compile_features(CabMicIRRadialMixerTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(CabMicIRRadialMixerTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(CabMicIRRadialMixerTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME CabMicIR.RadialMixer COMMAND CabMicIRRadialMixerTests)
 endif()
