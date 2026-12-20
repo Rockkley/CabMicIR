@@ -43,6 +43,10 @@ int main()
     const auto farSet = RadialMixer::calculate ({ -0.78, 0.0 }, impulses, settings);
     check (nearSet[0].gain > farSet[0].gain, "distance gain rises near the selected IR");
     check (nearSet[0].delayMs < farSet[0].delayMs, "distance delay falls near the selected IR");
+    const auto nearWeights = RadialMixer::equalAudibleWeights (impulses, nearSet);
+    const auto farWeights = RadialMixer::equalAudibleWeights (impulses, farSet);
+    check (nearWeights == farWeights,
+           "moving the microphone changes per-IR gain/delay but not normalized blend weights");
 
     settings.distanceControlsGain = false;
     const auto delayOnly = RadialMixer::calculate ({ 0.78, 0.0 }, impulses, settings);
@@ -62,10 +66,18 @@ int main()
     auto solo = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
     check (solo[0].audible && ! solo[2].audible && solo[5].audible,
            "multiple soloed IRs remain audible while other IRs are excluded");
+    const auto soloWeights = RadialMixer::equalAudibleWeights (impulses, solo);
+    check (near (soloWeights[0], 0.5) && near (soloWeights[2], 0.0)
+           && near (soloWeights[5], 0.5),
+           "audible IRs share equal weights independent of their distances");
     impulses[0].muted = true;
     solo = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
     check (! solo[0].audible && solo[5].audible,
            "mute takes precedence over solo");
+    const auto mutedWeights = RadialMixer::equalAudibleWeights (impulses, solo);
+    check (near (mutedWeights[0], 0.0) && near (mutedWeights[2], 0.0)
+           && near (mutedWeights[5], 1.0),
+           "Mute and Solo gate only eligibility; the remaining audible IRs are equally weighted");
 
     std::array<RadialMixer::IRControl, 8> evenly {};
     evenly[0].loaded = true; evenly[3].loaded = true; evenly[7].loaded = true;

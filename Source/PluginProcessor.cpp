@@ -456,32 +456,18 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
         const auto spatialResults = cabmicir::RadialMixer::calculate (
             microphonePoint, controls, spatialSettings);
 
-        double weightSum = 0.0;
+        const auto audibleWeights = cabmicir::RadialMixer::equalAudibleWeights (controls, spatialResults);
         for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
         {
             const auto& result = spatialResults[responseIndex];
-            const auto rawWeight = result.audible
-                ? 1.0 / (result.distance * result.distance + 0.0125) : 0.0;
-            weights[responseIndex] = static_cast<float> (rawWeight);
-            weightSum += rawWeight;
             const auto slot = responseIndex < slotIndices.size()
                 ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
             const auto irPan = slot >= 0 && slot < 8
                 ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
                 : 0.0f;
+            weights[responseIndex] = audibleWeights[responseIndex];
             convolutionEngines[index]->setTargetSlotMix (
                 responseIndex, result.gain, result.delayMs, irPan);
-        }
-
-        if (weightSum > 0.0 && std::isfinite (weightSum))
-        {
-            for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
-                weights[responseIndex] = static_cast<float> (
-                    static_cast<double> (weights[responseIndex]) / weightSum);
-        }
-        else
-        {
-            weights.fill (0.0f);
         }
 
         convolutionEngines[index]->setTargetWeights (weights, count);

@@ -76,6 +76,25 @@ std::array<RadialMixer::Result, RadialMixer::maximumIRs> RadialMixer::calculate 
     return results;
 }
 
+std::array<float, RadialMixer::maximumIRs> RadialMixer::equalAudibleWeights (
+    const std::array<IRControl, maximumIRs>& impulses,
+    const std::array<Result, maximumIRs>& results) noexcept
+{
+    std::array<float, maximumIRs> weights {};
+    std::size_t audibleCount = 0;
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        if (impulses[i].loaded && results[i].audible)
+            ++audibleCount;
+    if (audibleCount == 0)
+        return weights;
+
+    const auto weight = 1.0f / static_cast<float> (audibleCount);
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        if (impulses[i].loaded && results[i].audible)
+            weights[i] = weight;
+    return weights;
+}
+
 void RadialMixer::distributeEvenly (std::array<IRControl, maximumIRs>& impulses) noexcept
 {
     std::size_t count = 0;

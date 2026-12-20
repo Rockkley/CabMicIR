@@ -565,29 +565,13 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
         };
         const auto results = cabmicir::RadialMixer::calculate (microphone, impulses, settings);
 
-        std::array<float, slotCount> weights {};
-        double total = 0.0;
+        const auto weights = cabmicir::RadialMixer::equalAudibleWeights (impulses, results);
         for (int slot = 0; slot < slotCount; ++slot)
         {
             const auto index = static_cast<std::size_t> (slot);
             const auto& result = results[index];
-            const auto raw = impulses[index].loaded && result.audible
-                ? 1.0 / (result.distance * result.distance + 0.0125) : 0.0;
-            weights[index] = static_cast<float> (raw);
-            total += raw;
-
             cabinetView.setSlotDistanceInfo (slot, microphoneIndex,
                 juce::Decibels::gainToDecibels (result.gain), static_cast<float> (result.delayMs));
-        }
-
-        if (total > 0.0 && std::isfinite (total))
-        {
-            for (auto& weight : weights)
-                weight = static_cast<float> (static_cast<double> (weight) / total);
-        }
-        else
-        {
-            weights.fill (0.0f);
         }
 
         for (int slot = 0; slot < slotCount; ++slot)

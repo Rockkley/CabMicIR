@@ -181,3 +181,6 @@ Per-IR processing occurs after each IR's convolution and before summation, so it
 ## Independent per-IR pan
 
 Every loaded IR slot has its own host-automatable pan control from full left (-1) through centre (0) to full right (+1). The setting is applied to that impulse's stereo convolution output before it is summed with the other impulses. It is independent of Mic A/Mic B pan, so each impulse can occupy its own stereo position within either microphone's spatial blend. The centre position preserves both channel levels; moving left or right smoothly attenuates the opposite channel. Per-slot pan values are stored in the DAW project state.
+
+
+**Blend behavior clarification:** Distance-derived gain is not applied twice. Audible IRs have equal normalized base blend weights (after Solo/Mute gating). The radial distance affects only the separate per-IR gain and delay controls, so disabling distance gain truly leaves only distance-derived delay changes; disabling distance delay truly leaves only distance-derived gain changes.

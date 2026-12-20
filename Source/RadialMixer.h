@@ -41,6 +41,10 @@ public:
     static std::array<Result, maximumIRs> calculate (
         Point microphone, const std::array<IRControl, maximumIRs>& impulses,
         const Settings& settings) noexcept;
+    /** Equal normalized weights for audible loaded IRs; distance affects only Result::gain/delayMs. */
+    static std::array<float, maximumIRs> equalAudibleWeights (
+        const std::array<IRControl, maximumIRs>& impulses,
+        const std::array<Result, maximumIRs>& results) noexcept;
     static void distributeEvenly (std::array<IRControl, maximumIRs>& impulses) noexcept;
     static void distributeRandomly (std::array<IRControl, maximumIRs>& impulses,
                                     std::uint32_t seed) noexcept;
