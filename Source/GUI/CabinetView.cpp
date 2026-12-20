@@ -143,7 +143,7 @@ void CabinetView::paint (juce::Graphics& g)
         {
             g.setFont (juce::Font (8.5f, juce::Font::bold));
             g.setColour (goldBright);
-            g.drawText ("A " + juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
+            g.drawText (juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
                         juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
                         juce::Justification::centred);
         }
