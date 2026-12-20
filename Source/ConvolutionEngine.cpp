@@ -76,6 +76,23 @@ void ConvolutionEngine::setTargetWeights (const std::vector<float>& weights) noe
         slots[i]->targetWeight.store (value, std::memory_order_release);
     }
 }
+
+void ConvolutionEngine::setTargetWeights (
+    const std::array<float, maximumSimultaneousIRs>& weights, std::size_t requestedCount) noexcept
+{
+    const auto count = std::min (requestedCount, slots.size());
+    double sum = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+        if (std::isfinite (weights[i]) && weights[i] > 0.0f)
+            sum += static_cast<double> (weights[i]);
+    for (std::size_t i = 0; i < slots.size(); ++i)
+    {
+        const auto valid = i < count && std::isfinite (weights[i]) && weights[i] > 0.0f;
+        const auto value = valid && sum > 0.0
+            ? static_cast<float> (static_cast<double> (weights[i]) / sum) : 0.0f;
+        slots[i]->targetWeight.store (value, std::memory_order_release);
+    }
+}
 void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
 void ConvolutionEngine::setDryWet (float wet) noexcept { targetWet.store (juce::jlimit (0.0f, 1.0f, wet), std::memory_order_release); }
 void ConvolutionEngine::setBypassed (bool shouldBypass) noexcept { bypassed.store (shouldBypass, std::memory_order_release); }
