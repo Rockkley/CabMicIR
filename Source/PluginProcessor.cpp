@@ -270,7 +270,7 @@ void CabMicIRAudioProcessor::getStateInformation(juce::MemoryBlock& destinationD
     {
         const juce::ScopedLock lock(irLock_);
         state.setProperty("micAPaths", irPaths_[0].joinIntoString(juce::String::charToString('\n')), nullptr);
-        state.setProperty("micBPaths", irPaths_[1].joinIntoString(juce::String::charToString('\\n')), nullptr);
+        state.setProperty("micBPaths", irPaths_[1].joinIntoString(juce::String::charToString('\n')), nullptr);
     }
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destinationData);
