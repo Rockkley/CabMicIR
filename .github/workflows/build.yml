@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls ]
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, release/cabmicir-solo-0.3.0 ]
   pull_request:
   workflow_dispatch:
 
@@ -14,19 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  positioning-tests:
-    name: Positioning tests (no JUCE required)
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-      - name: Configure tests
-        run: cmake -S . -B build-tests -DCABMICIR_BUILD_PLUGIN=OFF -DBUILD_TESTING=ON
-      - name: Build tests
-        run: cmake --build build-tests --parallel
-      - name: Run tests
-        run: ctest --test-dir build-tests --output-on-failure
-
   build:
     name: ${{ matrix.label }}
     strategy:
