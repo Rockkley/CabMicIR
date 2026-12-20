@@ -9,6 +9,7 @@ public:
     ~CabMicIREditor() override = default;
     void paint(juce::Graphics& graphics) override;
     void resized() override;
+    void timerCallback() override;
 private:
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
