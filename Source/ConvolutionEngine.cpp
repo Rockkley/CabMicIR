@@ -11,6 +11,7 @@ struct ConvolutionEngine::Slot {
     std::atomic<float> targetPan { 0.0f };
     float currentPan = 0.0f;
     std::atomic<bool> invertPhase { false };
+    float currentPhase = 1.0f;
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -30,13 +31,14 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
         slot->convolver.reset(); slot->spatialDelay.reset(); slot->currentWeight = 0.0f;
         slot->targetPan.store (0.0f, std::memory_order_relaxed);
         slot->currentPan = 0.0f;
+        slot->currentPhase = 1.0f;
         slot->targetWeight.store (0.0f, std::memory_order_relaxed);
     }
     currentWet = targetWet.load (std::memory_order_relaxed);
 }
 void ConvolutionEngine::reset() noexcept
 {
-    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); }
+    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); slot->currentPhase = 1.0f; }
     wetAccumulator.clear(); dryCopy.clear();
 }
 bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
@@ -150,8 +152,10 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         auto weight = slot->currentWeight;
         auto pan = slot->currentPan;
         const auto panTarget = slot->targetPan.load (std::memory_order_acquire);
-        const auto phase = slot->invertPhase.load (std::memory_order_acquire) ? -1.0f : 1.0f;
+        const auto phaseTarget = slot->invertPhase.load (std::memory_order_acquire) ? -1.0f : 1.0f;
+        auto phase = slot->currentPhase;
         for (int s = 0; s < samples; ++s) {
+            phase += (phaseTarget - phase) * static_cast<float> (smoothingCoefficient);
             weight += (target - weight) * static_cast<float> (smoothingCoefficient);
             pan += (panTarget - pan) * static_cast<float> (smoothingCoefficient);
             const auto panGains = channels > 1 ? stereoBalanceGains (pan)
@@ -166,6 +170,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             weight = target;
         slot->currentWeight = weight;
         slot->currentPan = std::abs (panTarget - pan) < 1.0e-5f ? panTarget : pan;
+        slot->currentPhase = std::abs (phaseTarget - phase) < 1.0e-5f ? phaseTarget : phase;
     }
     auto wet = currentWet;
     const auto wetTarget = targetWet.load (std::memory_order_acquire);
