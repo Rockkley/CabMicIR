@@ -1,0 +1,50 @@
+name: Windows VST3
+
+on:
+  push:
+    branches:
+      - build/cabmicir-spatial-0.2.0
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-vst3:
+    name: Build CabMicIR Spatial VST3
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Configure x64 Release
+        run: cmake -S . -B build -A x64 -DCABMICIR_BUILD_PLUGIN=ON -DBUILD_TESTING=ON
+
+      - name: Build VST3 and tests
+        run: cmake --build build --config Release --target CabMicIR_VST3 CabMicIRPositioningTests --parallel
+
+      - name: Run positioning tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package VST3 bundle
+        shell: pwsh
+        run: |
+          $source = "build/CabMicIR_artefacts/Release/VST3/CabMicIR Spatial.vst3"
+          if (-not (Test-Path $source)) {
+            Get-ChildItem -Path "build/CabMicIR_artefacts" -Recurse | Select-Object FullName
+            throw "Expected VST3 bundle was not produced."
+          }
+
+          New-Item -ItemType Directory -Force -Path "package" | Out-Null
+          Copy-Item -Path $source -Destination "package/" -Recurse -Force
+          Copy-Item -Path "README.md" -Destination "package/INSTALL-AND-IR-NAMING.txt" -Force
+
+      - name: Upload installable VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: CabMicIR-Spatial-0.2.0-Windows-x64-VST3
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
