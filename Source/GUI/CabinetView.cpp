@@ -161,7 +161,7 @@ void CabinetView::paint (juce::Graphics& g)
         }
     }
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto mic = micPoint (microphoneIndex);
         g.setColour (juce::Colours::black.withAlpha (0.35f));
@@ -173,13 +173,14 @@ void CabinetView::paint (juce::Graphics& g)
         && slotNames[static_cast<std::size_t> (hoveredSlot)] != "Empty")
     {
         constexpr float tooltipWidth = 246.0f;
-        constexpr float tooltipHeight = 78.0f;
-        auto x = hoverPosition.x + 16.0f;
-        auto y = hoverPosition.y + 16.0f;
+        constexpr float tooltipHeight = 58.0f;
+        const auto anchor = slotPoint (hoveredSlot);
+        auto x = anchor.x + 16.0f;
+        auto y = anchor.y + 16.0f;
         if (x + tooltipWidth > static_cast<float> (getWidth()) - 5.0f)
-            x = hoverPosition.x - tooltipWidth - 16.0f;
+            x = anchor.x - tooltipWidth - 16.0f;
         if (y + tooltipHeight > static_cast<float> (getHeight()) - 5.0f)
-            y = static_cast<float> (getHeight()) - tooltipHeight - 5.0f;
+            y = anchor.y - tooltipHeight - 16.0f;
         x = juce::jlimit (5.0f, std::max (5.0f, static_cast<float> (getWidth()) - tooltipWidth - 5.0f), x);
         y = juce::jlimit (5.0f, std::max (5.0f, static_cast<float> (getHeight()) - tooltipHeight - 5.0f), y);
 
@@ -197,14 +198,9 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Justification::centredLeft, true);
         g.setFont (juce::Font (9.5f));
         g.setColour (goldBright);
-        g.drawText ("MIC A   " + juce::String (slotGainDb[0][index], 1) + " dB     "
-                    + juce::String (slotDelayMs[0][index], 2) + " ms",
-                    juce::Rectangle<float> (x + 9.0f, y + 27.0f, tooltipWidth - 18.0f, 16.0f),
-                    juce::Justification::centredLeft);
-        g.setColour (juce::Colour (0xff75c9ff));
-        g.drawText ("MIC B   " + juce::String (slotGainDb[1][index], 1) + " dB     "
-                    + juce::String (slotDelayMs[1][index], 2) + " ms",
-                    juce::Rectangle<float> (x + 9.0f, y + 47.0f, tooltipWidth - 18.0f, 16.0f),
+        g.drawText ("GAIN   " + juce::String (slotGainDb[0][index], 1) + " dB     "
+                    + "DELAY   " + juce::String (slotDelayMs[0][index], 2) + " ms",
+                    juce::Rectangle<float> (x + 9.0f, y + 29.0f, tooltipWidth - 18.0f, 18.0f),
                     juce::Justification::centredLeft);
     }
 }
@@ -339,6 +335,24 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
         if (point.getDistanceFrom (slotPoint (i)) <= 22.0f)
         {
             selectedSlot = i;
+            hoveredSlot = i;
+            hoverPosition = slotPoint (i);
+            if (event.mods.isRightButtonDown())
+            {
+                const auto id = "irSlot" + juce::String (i + 1) + "Solo";
+                const auto* current = parameters.getRawParameterValue (id);
+                setParameter (id, current != nullptr && current->load() >= 0.5f ? 0.0f : 1.0f);
+                repaint();
+                return;
+            }
+            if (event.getNumberOfClicks() >= 2)
+            {
+                const auto id = "irSlot" + juce::String (i + 1) + "Mute";
+                const auto* current = parameters.getRawParameterValue (id);
+                setParameter (id, current != nullptr && current->load() >= 0.5f ? 0.0f : 1.0f);
+                repaint();
+                return;
+            }
             draggingSlot = i;
             if (onSlotClicked) onSlotClicked (i);
             repaint();
@@ -363,7 +377,12 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
 void CabinetView::mouseDrag (const juce::MouseEvent& event)
 {
     if (draggingSlot >= 0)
+    {
         updateSlotFromPoint (draggingSlot, event.position);
+        hoveredSlot = draggingSlot;
+        hoverPosition = slotPoint (draggingSlot);
+        repaint();
+    }
     else if (draggingMic >= 0)
         updateMicFromPoint (draggingMic, event.position + dragOffset);
 }
