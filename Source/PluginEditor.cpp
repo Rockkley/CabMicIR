@@ -24,7 +24,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
 
-    statusLabel.setText ("Load up to 8 spatial WAV impulses. Move Mic A and Mic B independently; depth adds acoustic delay.",
+    statusLabel.setText ("Load up to 8 IRs. Move the single microphone to change each IR gain and delay by distance.",
                          juce::dontSendNotification);
     statusLabel.setColour (juce::Label::textColourId, muted);
     statusLabel.setFont (juce::Font (11.5f));
@@ -75,7 +75,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 
     // Each microphone owns its gain, pan, depth, manual delay and phase controls.
     // The shared IR map is blended independently for the two microphone positions.
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
         const auto labelPrefix = microphoneIndex == 0 ? juce::String ("A ") : juce::String ("B ");
@@ -196,22 +196,36 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         };
         addAndMakeVisible (clearButtons[index]);
 
-        slotSoloButtons[index].setButtonText ("Solo");
+        slotSoloButtons[index].setButtonText ("S");
         slotSoloButtons[index].setClickingTogglesState (true);
+        slotSoloButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotSoloButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff806326));
+        slotSoloButtons[index].setTooltip ("Solo this impulse response (S)");
         addAndMakeVisible (slotSoloButtons[index]);
-        slotMuteButtons[index].setButtonText ("Mute");
+        slotMuteButtons[index].setButtonText ("M");
         slotMuteButtons[index].setClickingTogglesState (true);
+        slotMuteButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotMuteButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff843b3b));
+        slotMuteButtons[index].setTooltip ("Mute this impulse response (M)");
         addAndMakeVisible (slotMuteButtons[index]);
 
         const auto slotParameterPrefix = "irSlot" + juce::String (i + 1);
-        slotStateAttachments[index * 2U] =
+        slotStateAttachments[index * 3U] =
             std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
                 processor.parameters, slotParameterPrefix + "Solo", slotSoloButtons[index]);
-        slotStateAttachments[index * 2U + 1U] =
+        slotStateAttachments[index * 3U + 1U] =
             std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
                 processor.parameters, slotParameterPrefix + "Mute", slotMuteButtons[index]);
+
+        slotPhaseButtons[index].setButtonText ("Ø");
+        slotPhaseButtons[index].setClickingTogglesState (true);
+        slotPhaseButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+        slotPhaseButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+        slotPhaseButtons[index].setTooltip ("Invert phase of this IR only");
+        addAndMakeVisible (slotPhaseButtons[index]);
+        slotStateAttachments[index * 3U + 2U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, slotParameterPrefix + "Phase", slotPhaseButtons[index]);
 
         auto& panSlider = slotPanSliders[index];
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
@@ -349,8 +363,9 @@ void CabMicIRAudioProcessorEditor::resized()
         auto& solo = slotSoloButtons[static_cast<std::size_t> (i)];
         auto& mute = slotMuteButtons[static_cast<std::size_t> (i)];
         clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (24).reduced (1, 0));
-        mute.setBounds (row.removeFromRight (46).reduced (1, 0));
-        solo.setBounds (row.removeFromRight (46).reduced (1, 0));
+        slotPhaseButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (30).reduced (1, 0));
+        mute.setBounds (row.removeFromRight (30).reduced (1, 0));
+        solo.setBounds (row.removeFromRight (30).reduced (1, 0));
         loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (48).reduced (1, 0));
         slotPanSliders[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (116).reduced (2, 1));
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
@@ -378,7 +393,6 @@ void CabMicIRAudioProcessorEditor::resized()
     };
 
     layoutMicRow (0, footer.removeFromTop (48));
-    layoutMicRow (1, footer.removeFromTop (48));
 
     auto globalRow = footer.removeFromTop (54).reduced (0, 2);
     wetLabel.setBounds (globalRow.removeFromLeft (145));
