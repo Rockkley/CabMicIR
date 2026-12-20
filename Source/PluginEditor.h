@@ -6,7 +6,7 @@
 #include <array>
 #include <memory>
 
-class CabMicIRAudioProcessorEditor final : public juce::AudioProcessorEditor
+class CabMicIRAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit CabMicIRAudioProcessorEditor (CabMicIRAudioProcessor& processor);
@@ -14,6 +14,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;
 
 private:
     static constexpr int slotCount = 8;
@@ -49,6 +50,8 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     int selectedSlot = -1;
+    float lastMicX = 50.0f;
+    float lastMicY = 50.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CabMicIRAudioProcessorEditor)
 };
