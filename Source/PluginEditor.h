@@ -49,6 +49,7 @@ private:
     std::array<juce::TextButton, slotCount> clearButtons;
     std::array<juce::TextButton, slotCount> slotSoloButtons;
     std::array<juce::TextButton, slotCount> slotMuteButtons;
+    std::array<juce::TextButton, slotCount> slotPhaseButtons;
     std::array<juce::Slider, slotCount> slotPanSliders;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, slotCount> slotPanAttachments;
     std::array<std::unique_ptr<cabmicir::WeightedImpulseResponse>, slotCount> slotResponses;
@@ -58,7 +59,7 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> sliderAttachments;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 7> buttonAttachments;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 2> distanceModeAttachments;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 16> slotStateAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 24> slotStateAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     int selectedSlot = -1;
