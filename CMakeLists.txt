@@ -43,10 +43,10 @@ if(CABMICIR_BUILD_PLUGIN)
 
     juce_add_plugin(CabMicIR
         COMPANY_NAME                "CabMicIR"
-        BUNDLE_ID                   "org.cabmicir.plugin"
+        BUNDLE_ID                   "org.cabmicir.radial.plugin"
         PLUGIN_MANUFACTURER_CODE    CmIr
-        PLUGIN_CODE                 CbMi
-        PRODUCT_NAME                "CabMicIR"
+        PLUGIN_CODE                 CbRd
+        PRODUCT_NAME                "CabMicIR Radial"
         DESCRIPTION                 "Position-aware guitar cabinet impulse response convolution"
         FORMATS                     ${CABMICIR_FORMATS}
         IS_SYNTH                    FALSE
