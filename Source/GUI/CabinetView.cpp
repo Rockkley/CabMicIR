@@ -219,7 +219,7 @@ void CabinetView::drawMicrophone (juce::Graphics& g, juce::Point<float> anchor, 
     g.drawEllipse (anchor.x - 17.0f, anchor.y - 33.0f, 34.0f, 34.0f, 1.2f);
     g.setColour (text);
     g.setFont (juce::Font (10.0f, juce::Font::bold));
-    g.drawText (microphoneIndex == 0 ? "MIC A" : "MIC B",
+    g.drawText ("MIC",
                 anchor.x - 28.0f, anchor.y + 39.0f, 56.0f, 14.0f,
                 juce::Justification::centred);
 }
@@ -349,7 +349,7 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
         }
     }
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto mic = micPoint (microphoneIndex);
         if (point.getDistanceFrom (mic) <= 32.0f)
