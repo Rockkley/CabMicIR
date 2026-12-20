@@ -7,7 +7,7 @@
 
 namespace cabmicir
 {
-/** Shared 2D speaker/IR field with eight movable IR anchors and two independent mic markers. */
+/** Shared 2D speaker/IR field with eight movable IR anchors and one microphone marker. */
 class CabinetView final : public juce::Component
 {
 public:
