@@ -1,0 +1,141 @@
+#include "PluginProcessor.h"
+
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <thread>
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+void check (bool condition, const char* message)
+{
+    if (! condition)
+    {
+        std::cerr << "FAIL: " << message << '\n';
+        ++failures;
+    }
+}
+
+void setParameter (CabMicIRAudioProcessor& processor, const juce::String& id, float value)
+{
+    if (auto* parameter = processor.parameters.getParameter (id))
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    else
+    {
+        std::cerr << "FAIL: missing parameter " << id << '\n';
+        ++failures;
+    }
+}
+}
+
+int main()
+{
+    auto processor = std::unique_ptr<CabMicIRAudioProcessor> (
+        static_cast<CabMicIRAudioProcessor*> (createPluginFilter()));
+
+    // The UI microphone archetype is an APVTS choice and must survive host state recall.
+    setParameter (*processor, "micModel", 5.0f);
+    const std::vector<juce::String> storedPaths {
+        "/tmp/cabmicir-missing-test.wav",
+        "__CABMICIR_EMPTY_SLOT__",
+        "__CABMICIR_EMPTY_SLOT__",
+        "__CABMICIR_EMPTY_SLOT__",
+        "__CABMICIR_EMPTY_SLOT__",
+        "__CABMICIR_EMPTY_SLOT__",
+        "__CABMICIR_EMPTY_SLOT__"
+    };
+    processor->setMicIRFilePaths (0, storedPaths);
+
+    juce::MemoryBlock state;
+    processor->getStateInformation (state);
+    processor->setMicIRFilePaths (0, {});
+    setParameter (*processor, "micModel", 0.0f);
+    processor->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+
+    check (std::abs (processor->parameters.getRawParameterValue ("micModel")->load() - 5.0f) < 0.01f,
+           "microphone model choice is restored from host state");
+    check (processor->getMicIRFilePaths (0) == storedPaths,
+           "missing and empty IR slot paths are preserved in host state");
+
+    constexpr int blockSize = 512;
+    processor->prepareToPlay (48000.0, blockSize);
+
+    cabmicir::WeightedImpulseResponse mainIR;
+    mainIR.sampleRate = 48000.0;
+    mainIR.weight = 1.0f;
+    mainIR.id = "test-main";
+    mainIR.audio.setSize (1, 128);
+    mainIR.audio.clear();
+    mainIR.audio.setSample (0, 0, 1.0f);
+
+    cabmicir::WeightedImpulseResponse silentIR;
+    silentIR.sampleRate = 48000.0;
+    silentIR.weight = 1.0f;
+    silentIR.id = "test-zero";
+    silentIR.audio.setSize (1, 128);
+    silentIR.audio.clear();
+
+    check (processor->setMicImpulseResponses (0, { mainIR, silentIR }),
+           "two test impulse responses are accepted");
+    processor->setMicImpulseResponseWeights (0, { 1.0f, 0.0f });
+
+    // Force a full engine rebuild at a different sample rate. The selected 100/0
+    // spatial blend must remain 100/0 instead of reverting to an equal 50/50 mix.
+    processor->releaseResources();
+    processor->prepareToPlay (96000.0, blockSize);
+    std::this_thread::sleep_for (std::chrono::milliseconds (350));
+
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> audio (2, blockSize);
+    float lastBlockPeak = 0.0f;
+    bool allFinite = true;
+
+    for (int block = 0; block < 30; ++block)
+    {
+        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            for (int sample = 0; sample < blockSize; ++sample)
+                audio.setSample (channel, sample, 0.1f);
+
+        processor->processBlock (audio, midi);
+
+        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            for (int sample = 0; sample < blockSize; ++sample)
+            {
+                const auto value = audio.getSample (channel, sample);
+                allFinite = allFinite && std::isfinite (value);
+                if (block >= 28)
+                    lastBlockPeak = std::max (lastBlockPeak, std::abs (value));
+            }
+    }
+
+    check (allFinite, "convolution output contains only finite samples");
+    check (lastBlockPeak > 0.07f,
+           "spatial blend remains 100/0 after a 48-to-96 kHz engine rebuild");
+
+    // Bypass must be sample-transparent after active convolution processing.
+    setParameter (*processor, "bypass", 1.0f);
+    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+        for (int sample = 0; sample < blockSize; ++sample)
+            audio.setSample (channel, sample, 0.2345f);
+    processor->processBlock (audio, midi);
+
+    bool bypassIsTransparent = true;
+    for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+        for (int sample = 0; sample < blockSize; ++sample)
+            bypassIsTransparent = bypassIsTransparent
+                && std::abs (audio.getSample (channel, sample) - 0.2345f) < 1.0e-6f;
+
+    check (bypassIsTransparent, "bypass passes the input through unchanged");
+
+    processor->releaseResources();
+
+    if (failures == 0)
+        std::cout << "All CabMicIR processor smoke tests passed.\n";
+    return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
