@@ -20,7 +20,7 @@ void ConvolutionEngine::loadImpulseResponse(juce::AudioBuffer<float>&& impulseRe
         std::move(impulseResponse), rate,
         juce::dsp::Convolution::Stereo::yes,
         juce::dsp::Convolution::Trim::yes,
-        0, juce::dsp::Convolution::Normalise::no);
+        juce::dsp::Convolution::Normalise::no);
     ready_.store(true, std::memory_order_release);
 }
 
