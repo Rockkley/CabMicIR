@@ -14,13 +14,15 @@ namespace
 int failures = 0;
 void check (bool condition, const char* message)
 {
-    if (! condition) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
+    if (! condition) { std::cerr << "FAIL: " << message << '
+'; ++failures; }
 }
 void setParameter (CabMicIRAudioProcessor& processor, const juce::String& id, float value)
 {
     if (auto* parameter = processor.parameters.getParameter (id))
         parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
-    else { std::cerr << "FAIL: missing parameter " << id << '\n'; ++failures; }
+    else { std::cerr << "FAIL: missing parameter " << id << '
+'; ++failures; }
 }
 }
 
@@ -97,7 +99,8 @@ int main()
     cabmicir::WeightedImpulseResponse secondIR;
     secondIR.sampleRate = 48000.0; secondIR.weight = 1.0f; secondIR.id = "second";
     secondIR.audio.setSize (1, 128); secondIR.audio.clear(); secondIR.audio.setSample (0, 0, 1.0f);
-    setParameter (*processor, "irSlot2Phase", 1.0f);\n    check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
+    setParameter (*processor, "irSlot2Phase", 1.0f);
+    check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
            "single microphone accepts multiple parallel IRs");
     check (processor->hasMicImpulseResponses (0), "single convolution path is active");
 
@@ -152,6 +155,7 @@ int main()
     check (bypassTransparent, "bypass passes input unchanged");
     processor->releaseResources();
 
-    if (failures == 0) std::cout << "All CabMicIR processor smoke tests passed.\n";
+    if (failures == 0) std::cout << "All CabMicIR processor smoke tests passed.
+";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
