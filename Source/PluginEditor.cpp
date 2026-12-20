@@ -24,11 +24,6 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
 
-    statusLabel.setText ("Load up to 8 IRs. Move the single microphone to change each IR gain and delay by distance.",
-                         juce::dontSendNotification);
-    statusLabel.setColour (juce::Label::textColourId, muted);
-    statusLabel.setFont (juce::Font (11.5f));
-    addAndMakeVisible (statusLabel);
 
     addAndMakeVisible (cabinetView);
     cabinetView.setSlotClickCallback ([this] (int slot)
@@ -77,65 +72,12 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addAndMakeVisible (randomizeIRButton);
     addAndMakeVisible (evenlySpaceIRButton);
 
-    // One microphone drives one shared field of independently processed IRs.
-    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
-    {
-        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
-        const auto labelPrefix = microphoneIndex == 0 ? juce::String ("A ") : juce::String ("B ");
-        const std::array<juce::Slider*, 4> micSliders {
-            &micGainSliders[static_cast<std::size_t> (microphoneIndex)],
-            &micPanSliders[static_cast<std::size_t> (microphoneIndex)],
-            &micDepthSliders[static_cast<std::size_t> (microphoneIndex)],
-            &micDelaySliders[static_cast<std::size_t> (microphoneIndex)]
-        };
-        const std::array<juce::Label*, 4> micLabels {
-            &micGainLabels[static_cast<std::size_t> (microphoneIndex)],
-            &micPanLabels[static_cast<std::size_t> (microphoneIndex)],
-            &micDepthLabels[static_cast<std::size_t> (microphoneIndex)],
-            &micDelayLabels[static_cast<std::size_t> (microphoneIndex)]
-        };
-        const std::array<juce::String, 4> captions {
-            "Mic Gain (dB)", "Mic Pan",
-            labelPrefix + "Depth (cm)", labelPrefix + "Delay (ms)"
-        };
-        const std::array<juce::String, 4> suffixes { "GainDb", "Pan", "DepthCm", "DelayMs" };
-        for (std::size_t control = 0; control < micSliders.size(); ++control)
-        {
-            addSlider (*micSliders[control], *micLabels[control], captions[control]);
-            const auto attachmentIndex = static_cast<std::size_t> (microphoneIndex) * 4U + control;
-            sliderAttachments[attachmentIndex] =
-                std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
-                    processor.parameters, prefix + suffixes[control], *micSliders[control]);
-        }
-
-        auto& enabledButton = micEnabledButtons[static_cast<std::size_t> (microphoneIndex)];
-        enabledButton.setButtonText ("MIC ON");
-        enabledButton.setClickingTogglesState (true);
-        addAndMakeVisible (enabledButton);
-        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U] =
-            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-                processor.parameters, prefix + "Enabled", enabledButton);
-
-        auto& polarityButton = micPolarityButtons[static_cast<std::size_t> (microphoneIndex)];
-        polarityButton.setButtonText ("Polarity Ø");
-        polarityButton.setClickingTogglesState (true);
-        addAndMakeVisible (polarityButton);
-        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U + 1U] =
-            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-                processor.parameters, prefix + "Polarity", polarityButton);
-
-        auto& depthButton = micDepthDelayButtons[static_cast<std::size_t> (microphoneIndex)];
-        depthButton.setButtonText ("Depth → Delay");
-        depthButton.setClickingTogglesState (true);
-        addAndMakeVisible (depthButton);
-        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U + 2U] =
-            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-                processor.parameters, prefix + "UseDepthDelay", depthButton);
-    }
+    // The single microphone is positioned directly in the field; obsolete legacy mic controls are intentionally absent.
+    // Single-mic spatial controls are handled by the field; no legacy per-mic controls are shown.
 
     const std::array<juce::Slider*, 2> globalSliders { &wetSlider, &outputSlider };
     const std::array<juce::Label*, 2> globalLabels { &wetLabel, &outputLabel };
-    const std::array<juce::String, 2> globalCaptions { "IR blend · wet (%)", "Output level (dB)" };
+    const std::array<juce::String, 2> globalCaptions { "WET (%)", "Output level (dB)" };
     const std::array<juce::String, 2> globalIds { "dryWet", "outputGainDb" };
     for (std::size_t i = 0; i < globalSliders.size(); ++i)
     {
@@ -159,11 +101,6 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     distanceModeAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "distanceDelayEnabled", distanceDelayButton);
 
-    bypassButton.setClickingTogglesState (true);
-    addAndMakeVisible (bypassButton);
-    buttonAttachments[6] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        processor.parameters, "bypass", bypassButton);
-
     for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
@@ -176,9 +113,10 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotLabels[index].setFont (juce::Font (11.0f));
         addAndMakeVisible (slotLabels[index]);
 
-        loadButtons[index].setButtonText ("Load");
+        loadButtons[index].setButtonText ("⟳");
         loadButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         loadButtons[index].setColour (juce::TextButton::textColourOffId, foreground);
+        loadButtons[index].setTooltip ("Replace / load impulse response");
         loadButtons[index].onClick = [this, i] { chooseIRForSlot (i); };
         addAndMakeVisible (loadButtons[index]);
 
@@ -208,13 +146,13 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         };
         addAndMakeVisible (clearButtons[index]);
 
-        slotSoloButtons[index].setButtonText ("S");
+        slotSoloButtons[index].setButtonText ("◉");
         slotSoloButtons[index].setClickingTogglesState (true);
         slotSoloButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotSoloButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff806326));
         slotSoloButtons[index].setTooltip ("Solo this impulse response (S)");
         addAndMakeVisible (slotSoloButtons[index]);
-        slotMuteButtons[index].setButtonText ("M");
+        slotMuteButtons[index].setButtonText ("◖̸");
         slotMuteButtons[index].setClickingTogglesState (true);
         slotMuteButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotMuteButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff843b3b));
@@ -241,14 +179,26 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 
         auto& panSlider = slotPanSliders[index];
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
-        panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 38, 18);
+        panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
+        panSlider.textFromValueFunction = [] (double value)
+        {
+            if (std::abs (value) < 0.005) return juce::String ("C");
+            return juce::String (juce::roundToInt (std::abs (value) * 100.0)) + (value < 0.0 ? "L" : "R");
+        };
+        panSlider.valueFromTextFunction = [] (const juce::String& text)
+        {
+            const auto value = text.trim().toUpperCase();
+            if (value == "C") return 0.0;
+            const auto number = value.retainCharacters ("0123456789").getDoubleValue() / 100.0;
+            return juce::jlimit (-1.0, 1.0, value.endsWith ("L") ? -number : number);
+        };
         panSlider.setRange (-1.0, 1.0, 0.01);
         panSlider.setDoubleClickReturnValue (true, 0.0);
         panSlider.setColour (juce::Slider::trackColourId, accent);
         panSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
         panSlider.setColour (juce::Slider::textBoxTextColourId, foreground);
         panSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff252b32));
-        panSlider.setTooltip ("IR " + juce::String (i + 1) + " pan: centre = 0, left = -1, right = +1");
+        panSlider.setTooltip ("IR " + juce::String (i + 1) + " pan: drag from centre toward L/R; double-click to centre");
         addAndMakeVisible (panSlider);
         slotPanAttachments[index] =
             std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
@@ -355,16 +305,14 @@ void CabMicIRAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     auto header = area.removeFromTop (48);
-    titleLabel.setBounds (header.removeFromLeft (210));
-    statusLabel.setBounds (header);
+    titleLabel.setBounds (header.removeFromLeft (230));
 
-    auto footer = area.removeFromBottom (166);
+    auto footer = area.removeFromBottom (76);
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
     auto rightHeader = rightPanel.removeFromTop (34);
-    slotHeading.setBounds (rightHeader.removeFromLeft (180));
-    addIRButton.setBounds (rightHeader.reduced (1, 2));
+    slotHeading.setBounds (rightHeader);
 
     auto distributionRow = rightPanel.removeFromTop (38).reduced (1, 3);
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
@@ -379,44 +327,24 @@ void CabMicIRAudioProcessorEditor::resized()
         auto row = rightPanel.removeFromTop (44).reduced (1, 3);
         auto& solo = slotSoloButtons[static_cast<std::size_t> (i)];
         auto& mute = slotMuteButtons[static_cast<std::size_t> (i)];
-        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (24).reduced (1, 0));
-        slotPhaseButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (30).reduced (1, 0));
-        mute.setBounds (row.removeFromRight (30).reduced (1, 0));
-        solo.setBounds (row.removeFromRight (30).reduced (1, 0));
-        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (48).reduced (1, 0));
-        slotPanSliders[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (116).reduced (2, 1));
+        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (26).reduced (1, 1));
+        slotPhaseButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (28).reduced (1, 1));
+        mute.setBounds (row.removeFromRight (28).reduced (1, 1));
+        solo.setBounds (row.removeFromRight (28).reduced (1, 1));
+        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (28).reduced (1, 1));
+        slotPanSliders[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (122).reduced (2, 1));
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
     }
 
-    const auto layoutMicRow = [this] (int microphoneIndex, juce::Rectangle<int> row)
-    {
-        const auto index = static_cast<std::size_t> (microphoneIndex);
-        row = row.reduced (0, 2);
-        micEnabledButtons[index].setBounds (row.removeFromLeft (88).reduced (1, 3));
-
-        const auto placeSlider = [&row] (juce::Label& label, juce::Slider& slider,
-                                         int labelWidth, int sliderWidth)
-        {
-            label.setBounds (row.removeFromLeft (labelWidth));
-            slider.setBounds (row.removeFromLeft (sliderWidth).reduced (2, 2));
-        };
-        placeSlider (micGainLabels[index], micGainSliders[index], 42, 125);
-        placeSlider (micPanLabels[index], micPanSliders[index], 34, 112);
-        placeSlider (micDepthLabels[index], micDepthSliders[index], 52, 132);
-        placeSlider (micDelayLabels[index], micDelaySliders[index], 48, 132);
-
-        micPolarityButtons[index].setBounds (row.removeFromLeft (92).reduced (2, 3));
-        micDepthDelayButtons[index].setBounds (row.removeFromLeft (120).reduced (2, 3));
-    };
-
-    layoutMicRow (0, footer.removeFromTop (48));
-
-    auto globalRow = footer.removeFromTop (54).reduced (0, 2);
-    wetLabel.setBounds (globalRow.removeFromLeft (145));
+    auto globalRow = footer.reduced (0, 8);
+    wetLabel.setBounds (globalRow.removeFromLeft (72));
     wetSlider.setBounds (globalRow.removeFromLeft (330).reduced (2, 2));
     outputLabel.setBounds (globalRow.removeFromLeft (112));
     outputSlider.setBounds (globalRow.removeFromLeft (260).reduced (2, 2));
-    bypassButton.setBounds (globalRow.removeFromLeft (105).reduced (2, 3));
+
+    auto addRow = rightPanel.removeFromBottom (40).reduced (1, 3);
+    addIRButton.setBounds (addRow);
+
 }
 
 int CabMicIRAudioProcessorEditor::findFreeSlot() const
@@ -661,11 +589,12 @@ void CabMicIRAudioProcessorEditor::refreshSlotList()
         slotLabels[index].setText (juce::String (i + 1) + "  ·  " + name, juce::dontSendNotification);
         cabinetView.setSlotName (i, loaded ? name : "Empty");
         cabinetView.setSlotAngle (i, slotAngles[index]);
-        loadButtons[index].setButtonText (loaded || missing ? "Replace" : "Load");
+        loadButtons[index].setButtonText ("⟳");
         clearButtons[index].setEnabled (loaded || missing);
         slotSoloButtons[index].setEnabled (loaded);
         slotMuteButtons[index].setEnabled (loaded);
     }
     addIRButton.setEnabled (findFreeSlot() >= 0);
+    addIRButton.setButtonText ("＋  Add IR");
     applyPositionBlend();
 }
