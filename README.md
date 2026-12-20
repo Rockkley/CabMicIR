@@ -2,7 +2,7 @@
 
 CabMicIR is an open-source JUCE audio plugin project for position-aware guitar cabinet impulse-response convolution. The intended product is one plugin that ships as VST3 and Standalone on Windows, macOS, and Linux, plus AU on macOS.
 
-> **Current status:** The active editor uses a circular speaker/IR field with up to eight WAV impulse responses placed at arbitrary angles on the circumference. The microphone marker is freely movable inside the circle; a distance-based normalized blend is recalculated as it moves. IR file paths, per-slot angular positions, and the mic's X/Y position are stored in the DAW project state. The plugin also retains its convolution, delay, gain, pan, polarity, and host-automation infrastructure.
+> **Current status:** The editor uses one shared circular 2D speaker/IR field with up to eight WAV impulse responses placed at adjustable angles. Mic A and Mic B have separate draggable X/Y markers and independently normalized IR blends. Each microphone has its own convolution engine, depth/manual delay, gain, pan, polarity, enable state, and host automation. Both positions, the shared IR file paths, and per-slot angles are stored in the DAW project state. Depth is controlled per mic and is converted to acoustic travel time at 343 m/s.
 
 ## Architecture
 
@@ -112,7 +112,7 @@ A positive `delta_Y` means the microphone moved backward and therefore adds dela
 
 `PluginProcessor` now owns two independent microphone paths. Each path has its own convolution pool and fractional delay, then applies smoothed gain, polarity, and pan before the two microphone signals are summed. The global dry/wet control uses an equal-power crossfade; output-gain changes are smoothed. Bypass is transparent. Until at least one microphone has an IR assigned, the processor also remains a transparent pass-through.
 
-The processor supports mono-in/mono-out, mono-in/stereo-out, and stereo-in/stereo-out. A mono input is duplicated for stereo processing; mono IRs can be used on either mono or stereo buses. The host parameter tree contains: `bypass`, `dryWet`, `outputGainDb`, plus `micA` and `micB` groups (`Enabled`, `X`, `Y`, `DepthCm`, `GainDb`, `Pan`, `Polarity`, `DelayMs`, `UseDepthDelay`). Position values are already host-automatable and saved in the project state; the next UI/interpolation stage will connect X/Y to the IR map.
+The processor supports mono-in/mono-out, mono-in/stereo-out, and stereo-in/stereo-out. A mono input is duplicated for stereo processing; mono IRs can be used on either mono or stereo buses. The host parameter tree contains: `bypass`, `dryWet`, `outputGainDb`, plus `micA` and `micB` groups (`Enabled`, `X`, `Y`, `DepthCm`, `GainDb`, `Pan`, `Polarity`, `DelayMs`, `UseDepthDelay`). Both microphones' position and audio parameters are host-automatable and saved in the project state. Each mic position independently drives its own weights against the shared IR map, including when the editor is closed.
 
 IR blends are assigned through `setMicImpulseResponses(microphoneIndex, responses)` from a control/message thread. Up to eight weighted IRs are accepted per microphone. Their buffers are retained so the engine can rebuild after a sample-rate or bus-layout change. The project state serializes APVTS parameters, a state-version marker, and the per-microphone WAV file paths. The editor attempts to restore existing files when opened; missing paths are retained and reported so they can be relinked.
 
@@ -137,7 +137,7 @@ CabMicIR is licensed under the GNU Affero General Public License v3.0 only; see 
 
 ## Step 5 — cabinet view and IR assignment UI
 
-The current editor presents one circular speaker field. Up to eight WAV impulse responses can be loaded into independent slots; each occupied IR appears as a draggable anchor on the circumference and can be moved to any angle. The microphone marker moves freely inside the circle and updates the host-automatable Mic A X/Y parameters. IR blend weights are recalculated from the two-dimensional distance between the mic position and each anchor, normalized to sum to one, and smoothed by the convolution engine. The IR list supports adding, replacing, and clearing individual files.
+The current editor presents one circular speaker field. Up to eight WAV impulse responses can be loaded into independent slots; each occupied IR appears as a draggable anchor on the circumference and can be moved to any angle. Mic A and Mic B have independently draggable markers inside the field and update their own host-automatable X/Y parameters. Each mic receives a separate distance-based normalized blend from the same spatial IR set; the two weight distributions are visible separately on the IR anchors. The IR list supports adding, replacing, and clearing individual files. Gain, pan, depth, manual delay, polarity inversion, depth-to-delay enable, and microphone enable controls are available independently for both mics.
 
 To keep convolution replacement safe, the audio callback uses a non-blocking lock around the shared convolution engines. If an IR set is being replaced, that short processing chunk passes through rather than waiting on the message thread. This avoids blocking the real-time thread, at the cost of a brief transparent pass-through during a load or weight update.
 
@@ -146,7 +146,7 @@ IR file paths are serialized per microphone. When the editor is recreated, exist
 
 ## Step 6 — interpolation, persistence, and hardening
 
-Dragging either microphone now triggers automatic IR interpolation when all loaded filenames follow the configured metadata convention and share a microphone model. The position interpolator chooses an exact match, a complete bilinear cell, or K-nearest inverse-distance weighting when the map is sparse. Variant selection prefers the first loaded IR's variant; unparseable or mixed-microphone sets retain their current manual weights rather than guessing.
+Dragging either microphone now updates its independent radial distance blend in real time, both with the editor open and from host automation while the editor is closed. The separate metadata-based filename/grid interpolator remains available in the core library for exact, bilinear, or sparse K-nearest maps. The circular editor's current shared spatial IR map uses normalized inverse-distance weighting and never guesses a filename-derived grid when the filenames are ambiguous.
 
 Interpolation updates the convolver slots' atomic target weights directly. It does not reload impulse responses or allocate memory in the audio callback. Weight transitions are smoothed by the convolution engine. Manual row sliders use the same lightweight weight-update path.
 
