@@ -17,6 +17,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
     void setSlotClickCallback (std::function<void (int)> callback) { onSlotClicked = std::move (callback); }
     void setSlotMoveCallback (std::function<void (int, float)> callback) { onSlotMoved = std::move (callback); }
@@ -24,6 +26,8 @@ public:
     void setSlotName (int slot, const juce::String& name);
     void setSlotWeight (int slot, float weight, int microphoneIndex = 0);
     void setSlotAngle (int slot, float angleDegrees);
+    void setSlotState (int slot, bool solo, bool mute);
+    void setSlotDistanceInfo (int slot, int microphoneIndex, float gainDb, float delayMs);
     void setSelectedSlot (int slot);
 
 private:
@@ -39,7 +43,13 @@ private:
     juce::AudioProcessorValueTreeState& parameters;
     std::array<juce::String, 8> slotNames {};
     std::array<std::array<float, 8>, 2> slotWeights {};
+    std::array<std::array<float, 8>, 2> slotGainDb {};
+    std::array<std::array<float, 8>, 2> slotDelayMs {};
     std::array<float, 8> slotAngles {};
+    std::array<bool, 8> slotSolo {};
+    std::array<bool, 8> slotMute {};
+    int hoveredSlot = -1;
+    juce::Point<float> hoverPosition;
     int selectedSlot = -1;
     int draggingSlot = -1;
     int draggingMic = -1;

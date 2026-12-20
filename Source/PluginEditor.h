@@ -29,12 +29,15 @@ private:
     void addSlider (juce::Slider& slider, juce::Label& label, const juce::String& caption);
     int findFreeSlot() const;
     void storeSlotMetadata();
+    void distributeImpulsePoints (bool random);
 
     CabMicIRAudioProcessor& audioProcessor;
     cabmicir::CabinetView cabinetView;
 
     juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel;
     juce::TextButton addIRButton { "Add IR" }, bypassButton { "Bypass" };
+    juce::TextButton randomizeIRButton { "Randomize" }, evenlySpaceIRButton { "Evenly space" };
+    juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
     juce::Slider wetSlider, outputSlider;
 
     std::array<juce::Label, 2> micGainLabels, micPanLabels, micDepthLabels, micDelayLabels;
@@ -44,12 +47,16 @@ private:
     std::array<juce::Label, slotCount> slotLabels;
     std::array<juce::TextButton, slotCount> loadButtons;
     std::array<juce::TextButton, slotCount> clearButtons;
+    std::array<juce::TextButton, slotCount> slotSoloButtons;
+    std::array<juce::TextButton, slotCount> slotMuteButtons;
     std::array<std::unique_ptr<cabmicir::WeightedImpulseResponse>, slotCount> slotResponses;
     std::array<juce::String, slotCount> slotNames {};
     std::array<juce::String, slotCount> slotPaths {};
     std::array<float, slotCount> slotAngles {};
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> sliderAttachments;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 7> buttonAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 2> distanceModeAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 16> slotStateAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     int selectedSlot = -1;

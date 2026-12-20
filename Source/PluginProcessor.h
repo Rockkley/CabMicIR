@@ -80,7 +80,7 @@ private:
     void processFloatChunk (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
     static float readParameter (const std::atomic<float>* parameter, float fallback = 0.0f) noexcept;
 
-    static constexpr int currentStateVersion = 2;
+    static constexpr int currentStateVersion = 3;
     std::array<std::unique_ptr<cabmicir::ConvolutionEngine>, microphoneCount> convolutionEngines;
     std::array<cabmicir::FractionalDelay, microphoneCount> fractionalDelays;
     std::array<std::atomic<bool>, microphoneCount> micHasIR {};
@@ -102,6 +102,10 @@ private:
     std::atomic<float>* bypassParameter = nullptr;
     std::atomic<float>* dryWetParameter = nullptr;
     std::atomic<float>* outputGainParameter = nullptr;
+    std::atomic<float>* distanceGainEnabledParameter = nullptr;
+    std::atomic<float>* distanceDelayEnabledParameter = nullptr;
+    std::array<std::atomic<float>*, 8> irSlotSoloParameters {};
+    std::array<std::atomic<float>*, 8> irSlotMuteParameters {};
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;

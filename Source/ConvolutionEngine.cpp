@@ -7,6 +7,7 @@ struct ConvolutionEngine::Slot {
     juce::AudioBuffer<float> work;
     std::atomic<float> targetWeight { 0.0f };
     float currentWeight = 0.0f;
+    FractionalDelay spatialDelay;
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -22,14 +23,15 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
     juce::dsp::ProcessSpec spec { currentSampleRate, static_cast<juce::uint32> (preparedBlockSize), static_cast<juce::uint32> (preparedChannels) };
     for (auto& slot : slots) {
         slot->convolver.prepare (spec); slot->work.setSize (preparedChannels, preparedBlockSize);
-        slot->convolver.reset(); slot->currentWeight = 0.0f;
+        slot->spatialDelay.prepare (currentSampleRate, preparedChannels, 12.0, 20.0);
+        slot->convolver.reset(); slot->spatialDelay.reset(); slot->currentWeight = 0.0f;
         slot->targetWeight.store (0.0f, std::memory_order_relaxed);
     }
     currentWet = targetWet.load (std::memory_order_relaxed);
 }
 void ConvolutionEngine::reset() noexcept
 {
-    for (auto& slot : slots) { slot->convolver.reset(); slot->work.clear(); slot->currentWeight = 0.0f; }
+    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; }
     wetAccumulator.clear(); dryCopy.clear();
 }
 bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
@@ -94,6 +96,13 @@ void ConvolutionEngine::setTargetWeights (
     }
 }
 void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
+
+void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs) noexcept
+{
+    if (index >= slots.size()) return;
+    slots[index]->spatialDelay.setGain (gain);
+    slots[index]->spatialDelay.setDelayMs (delayMs);
+}
 void ConvolutionEngine::setDryWet (float wet) noexcept { targetWet.store (juce::jlimit (0.0f, 1.0f, wet), std::memory_order_release); }
 void ConvolutionEngine::setBypassed (bool shouldBypass) noexcept { bypassed.store (shouldBypass, std::memory_order_release); }
 void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer) noexcept
@@ -117,6 +126,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         auto activeBlock = block.getSubBlock (0, static_cast<std::size_t> (samples));
         juce::dsp::ProcessContextReplacing<float> context (activeBlock);
         slot->convolver.process (context);
+        slot->spatialDelay.process (slot->work, samples);
         auto* const* source = slot->work.getArrayOfReadPointers();
         auto* const* destination = wetAccumulator.getArrayOfWritePointers();
         auto weight = slot->currentWeight;

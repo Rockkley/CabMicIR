@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "RadialMixer.h"
 #include <algorithm>
 #include <cmath>
 
@@ -66,6 +67,11 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3b4652));
     addIRButton.setColour (juce::TextButton::textColourOffId, accent);
     addIRButton.onClick = [this] { chooseIRForNextSlot(); };
+
+    randomizeIRButton.onClick = [this] { distributeImpulsePoints (true); };
+    evenlySpaceIRButton.onClick = [this] { distributeImpulsePoints (false); };
+    addAndMakeVisible (randomizeIRButton);
+    addAndMakeVisible (evenlySpaceIRButton);
 
     // Each microphone owns its gain, pan, depth, manual delay and phase controls.
     // The shared IR map is blended independently for the two microphone positions.
@@ -135,6 +141,17 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             processor.parameters, globalIds[i], *globalSliders[i]);
     }
 
+    distanceGainButton.setClickingTogglesState (true);
+    distanceDelayButton.setClickingTogglesState (true);
+    distanceGainButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    distanceDelayButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    addAndMakeVisible (distanceGainButton);
+    addAndMakeVisible (distanceDelayButton);
+    distanceModeAttachments[0] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.parameters, "distanceGainEnabled", distanceGainButton);
+    distanceModeAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        processor.parameters, "distanceDelayEnabled", distanceDelayButton);
+
     bypassButton.setClickingTogglesState (true);
     addAndMakeVisible (bypassButton);
     buttonAttachments[6] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
@@ -160,6 +177,11 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         clearButtons[index].onClick = [this, i]
         {
             const auto index = static_cast<std::size_t> (i);
+            const auto parameterPrefix = "irSlot" + juce::String (i + 1);
+            if (auto* soloParameter = audioProcessor.parameters.getParameter (parameterPrefix + "Solo"))
+                soloParameter->setValueNotifyingHost (0.0f);
+            if (auto* muteParameter = audioProcessor.parameters.getParameter (parameterPrefix + "Mute"))
+                muteParameter->setValueNotifyingHost (0.0f);
             slotResponses[index].reset();
             slotNames[index] = "Empty";
             slotPaths[index] = emptySlotPath;
@@ -173,6 +195,23 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             statusLabel.setText ("IR point " + juce::String (i + 1) + " removed.", juce::dontSendNotification);
         };
         addAndMakeVisible (clearButtons[index]);
+
+        slotSoloButtons[index].setButtonText ("Solo");
+        slotSoloButtons[index].setClickingTogglesState (true);
+        slotSoloButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff806326));
+        addAndMakeVisible (slotSoloButtons[index]);
+        slotMuteButtons[index].setButtonText ("Mute");
+        slotMuteButtons[index].setClickingTogglesState (true);
+        slotMuteButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff843b3b));
+        addAndMakeVisible (slotMuteButtons[index]);
+
+        const auto slotParameterPrefix = "irSlot" + juce::String (i + 1);
+        slotStateAttachments[index * 2U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, slotParameterPrefix + "Solo", slotSoloButtons[index]);
+        slotStateAttachments[index * 2U + 1U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, slotParameterPrefix + "Mute", slotMuteButtons[index]);
     }
 
     setResizable (true, true);
@@ -239,10 +278,10 @@ void CabMicIRAudioProcessorEditor::timerCallback()
         }
     }
     if (positionChanged)
-    {
         cabinetView.repaint();
-        applyPositionBlend();
-    }
+
+    // Also refresh mute/solo states and the per-IR readout while audio is running.
+    applyPositionBlend();
 }
 
 void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label& label, const juce::String& caption)
@@ -274,18 +313,30 @@ void CabMicIRAudioProcessorEditor::resized()
     statusLabel.setBounds (header);
 
     auto footer = area.removeFromBottom (166);
-    auto rightPanel = area.removeFromRight (326).reduced (8, 2);
+    auto rightPanel = area.removeFromRight (420).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
-    auto rightHeader = rightPanel.removeFromTop (36);
-    slotHeading.setBounds (rightHeader.removeFromLeft (175));
-    addIRButton.setBounds (rightHeader.reduced (1, 3));
+    auto rightHeader = rightPanel.removeFromTop (34);
+    slotHeading.setBounds (rightHeader.removeFromLeft (180));
+    addIRButton.setBounds (rightHeader.reduced (1, 2));
+
+    auto distributionRow = rightPanel.removeFromTop (38).reduced (1, 3);
+    randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
+    evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
+
+    auto distanceModeRow = rightPanel.removeFromTop (40).reduced (1, 3);
+    distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
+    distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
     for (int i = 0; i < slotCount; ++i)
     {
-        auto row = rightPanel.removeFromTop (48).reduced (1, 4);
-        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (28));
-        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (48).reduced (2, 0));
+        auto row = rightPanel.removeFromTop (44).reduced (1, 3);
+        auto& solo = slotSoloButtons[static_cast<std::size_t> (i)];
+        auto& mute = slotMuteButtons[static_cast<std::size_t> (i)];
+        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (24).reduced (1, 0));
+        mute.setBounds (row.removeFromRight (46).reduced (1, 0));
+        solo.setBounds (row.removeFromRight (46).reduced (1, 0));
+        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (54).reduced (1, 0));
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
     }
 
@@ -463,75 +514,107 @@ void CabMicIRAudioProcessorEditor::storeSlotMetadata()
 
 void CabMicIRAudioProcessorEditor::applyPositionBlend()
 {
-    std::array<int, slotCount> responseIndex {};
-    responseIndex.fill (-1);
-    int compactIndex = 0;
+    std::array<cabmicir::RadialMixer::IRControl, slotCount> impulses {};
     for (int slot = 0; slot < slotCount; ++slot)
-        if (slotResponses[static_cast<std::size_t> (slot)] != nullptr)
-            responseIndex[static_cast<std::size_t> (slot)] = compactIndex++;
-
-    if (compactIndex == 0)
     {
-        for (int slot = 0; slot < slotCount; ++slot)
-            for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
-                cabinetView.setSlotWeight (slot, 0.0f, microphoneIndex);
-        return;
+        const auto index = static_cast<std::size_t> (slot);
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        const auto* soloParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Solo");
+        const auto* muteParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Mute");
+        impulses[index].angleDegrees = slotAngles[index];
+        impulses[index].loaded = slotResponses[index] != nullptr;
+        impulses[index].solo = soloParameter != nullptr && soloParameter->load() >= 0.5f;
+        impulses[index].muted = muteParameter != nullptr && muteParameter->load() >= 0.5f;
+        cabinetView.setSlotState (slot, impulses[index].solo, impulses[index].muted);
     }
+
+    cabmicir::RadialMixer::Settings settings;
+    const auto* gainMode = audioProcessor.parameters.getRawParameterValue ("distanceGainEnabled");
+    const auto* delayMode = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
+    settings.distanceControlsGain = gainMode == nullptr || gainMode->load() >= 0.5f;
+    settings.distanceControlsDelay = delayMode == nullptr || delayMode->load() >= 0.5f;
+    settings.maximumDelayMs = 12.0;
+    settings.minimumGainAtCentre = 0.20;
 
     for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
     {
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
         const auto* xParameter = audioProcessor.parameters.getRawParameterValue (prefix + "X");
         const auto* yParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Y");
-        const auto micX = ((xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f))
-                           / 50.0f - 1.0f) * 0.78f;
-        const auto micY = ((yParameter != nullptr ? yParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
+        const auto x = xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
+        const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
+        const cabmicir::RadialMixer::Point microphone {
+            (static_cast<double> (x) / 50.0 - 1.0) * 0.78,
+            (static_cast<double> (y) / 50.0 - 1.0) * 0.78
+        };
+        const auto results = cabmicir::RadialMixer::calculate (microphone, impulses, settings);
 
-        std::vector<float> weights (static_cast<std::size_t> (compactIndex), 0.0f);
-        std::vector<double> rawWeights (static_cast<std::size_t> (compactIndex), 0.0);
-        double sum = 0.0;
-        constexpr double softening = 0.0125;
-
+        std::array<float, slotCount> weights {};
+        double total = 0.0;
         for (int slot = 0; slot < slotCount; ++slot)
         {
-            const auto index = responseIndex[static_cast<std::size_t> (slot)];
-            if (index < 0)
-            {
-                cabinetView.setSlotWeight (slot, 0.0f, microphoneIndex);
-                continue;
-            }
+            const auto index = static_cast<std::size_t> (slot);
+            const auto& result = results[index];
+            const auto raw = impulses[index].loaded && result.audible
+                ? 1.0 / (result.distance * result.distance + 0.0125) : 0.0;
+            weights[index] = static_cast<float> (raw);
+            total += raw;
 
-            const auto angle = static_cast<double> (slotAngles[static_cast<std::size_t> (slot)])
-                             * juce::MathConstants<double>::pi / 180.0;
-            const auto nodeX = 0.91 * std::cos (angle);
-            const auto nodeY = 0.91 * std::sin (angle);
-            const auto dx = static_cast<double> (micX) - nodeX;
-            const auto dy = static_cast<double> (micY) - nodeY;
-            const auto distanceSquared = dx * dx + dy * dy;
-            const auto raw = 1.0 / (distanceSquared + softening);
-            rawWeights[static_cast<std::size_t> (index)] = raw;
-            sum += raw;
+            cabinetView.setSlotDistanceInfo (slot, microphoneIndex,
+                juce::Decibels::gainToDecibels (result.gain), static_cast<float> (result.delayMs));
         }
 
-        if (sum > 0.0 && std::isfinite (sum))
+        if (total > 0.0 && std::isfinite (total))
         {
-            for (std::size_t i = 0; i < weights.size(); ++i)
-                weights[i] = static_cast<float> (rawWeights[i] / sum);
+            for (auto& weight : weights)
+                weight = static_cast<float> (static_cast<double> (weight) / total);
         }
         else
         {
-            const auto equalWeight = 1.0f / static_cast<float> (weights.size());
-            std::fill (weights.begin(), weights.end(), equalWeight);
+            weights.fill (0.0f);
         }
 
-        audioProcessor.setMicImpulseResponseWeights (microphoneIndex, weights);
         for (int slot = 0; slot < slotCount; ++slot)
-        {
-            const auto index = responseIndex[static_cast<std::size_t> (slot)];
-            const auto weight = index >= 0 ? weights[static_cast<std::size_t> (index)] : 0.0f;
-            cabinetView.setSlotWeight (slot, weight, microphoneIndex);
-        }
+            cabinetView.setSlotWeight (slot, weights[static_cast<std::size_t> (slot)], microphoneIndex);
     }
+
+    cabinetView.repaint();
+}
+
+void CabMicIRAudioProcessorEditor::distributeImpulsePoints (bool random)
+{
+    std::array<cabmicir::RadialMixer::IRControl, slotCount> impulses {};
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto index = static_cast<std::size_t> (slot);
+        impulses[index].loaded = slotResponses[index] != nullptr;
+        impulses[index].angleDegrees = slotAngles[index];
+    }
+
+    if (random)
+    {
+        const auto seed = static_cast<std::uint32_t> (juce::Random::getSystemRandom().nextInt());
+        cabmicir::RadialMixer::distributeRandomly (impulses, seed);
+    }
+    else
+    {
+        cabmicir::RadialMixer::distributeEvenly (impulses);
+    }
+
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto index = static_cast<std::size_t> (slot);
+        if (! impulses[index].loaded) continue;
+        auto angle = std::fmod (impulses[index].angleDegrees + 360.0, 360.0);
+        slotAngles[index] = static_cast<float> (angle);
+        cabinetView.setSlotAngle (slot, slotAngles[index]);
+    }
+
+    storeSlotMetadata();
+    applyPositionBlend();
+    statusLabel.setText (random ? "Loaded IR points have been randomized around the rim."
+                                : "Loaded IR points are now equally spaced around the rim.",
+                         juce::dontSendNotification);
 }
 
 void CabMicIRAudioProcessorEditor::refreshSlotList()
@@ -550,6 +633,8 @@ void CabMicIRAudioProcessorEditor::refreshSlotList()
         cabinetView.setSlotAngle (i, slotAngles[index]);
         loadButtons[index].setButtonText (loaded || missing ? "Replace" : "Load");
         clearButtons[index].setEnabled (loaded || missing);
+        slotSoloButtons[index].setEnabled (loaded);
+        slotMuteButtons[index].setEnabled (loaded);
     }
     addIRButton.setEnabled (findFreeSlot() >= 0);
     applyPositionBlend();
