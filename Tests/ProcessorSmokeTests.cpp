@@ -99,6 +99,8 @@ int main()
     cabmicir::WeightedImpulseResponse secondIR;
     secondIR.sampleRate = 48000.0; secondIR.weight = 1.0f; secondIR.id = "second";
     secondIR.audio.setSize (1, 128); secondIR.audio.clear(); secondIR.audio.setSample (0, 0, 1.0f);
+    setParameter (*processor, "irSlot2Pan", 0.0f);
+    setParameter (*processor, "irSlot1Pan", 0.0f);
     setParameter (*processor, "irSlot2Phase", 1.0f);
     check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
            "single microphone accepts multiple parallel IRs");
