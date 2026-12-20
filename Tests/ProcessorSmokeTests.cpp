@@ -111,7 +111,7 @@ int main()
     juce::AudioBuffer<float> audio (2, 512);
     bool allFinite = true;
     float peak = 0.0f;
-    for (int block = 0; block < 30; ++block)
+    for (int block = 0; block < 100; ++block)
     {
         for (int ch = 0; ch < audio.getNumChannels(); ++ch)
             for (int s = 0; s < audio.getNumSamples(); ++s)
@@ -130,7 +130,7 @@ int main()
 
     setParameter (*processor, "irSlot2Phase", 0.0f);
     peak = 0.0f;
-    for (int block = 0; block < 30; ++block)
+    for (int block = 0; block < 100; ++block)
     {
         for (int ch = 0; ch < audio.getNumChannels(); ++ch)
             for (int s = 0; s < audio.getNumSamples(); ++s) audio.setSample (ch, s, 0.1f);
