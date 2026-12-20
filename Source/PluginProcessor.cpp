@@ -96,6 +96,8 @@ CabMicIRAudioProcessor::createParameterLayout()
         layout.add (std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { prefix + "Pan", 1 }, "IR " + juce::String (slot + 1) + " Pan",
             juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID { prefix + "Phase", 1 }, "IR " + juce::String (slot + 1) + " Invert Phase", false));
     }
 
     juce::StringArray microphoneModels;
@@ -112,7 +114,6 @@ CabMicIRAudioProcessor::createParameterLayout()
         juce::ParameterID { "micModel", 1 }, "Microphone Model", microphoneModels, 0));
 
     addMicParameters (layout, 0, true);
-    addMicParameters (layout, 1, false);
     return layout;
 }
 
@@ -129,6 +130,7 @@ void CabMicIRAudioProcessor::cacheParameterPointers()
         irSlotSoloParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Solo");
         irSlotMuteParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Mute");
         irSlotPanParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Pan");
+        irSlotPhaseParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Phase");
     }
 
     for (int i = 0; i < microphoneCount; ++i)
@@ -465,9 +467,11 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             const auto irPan = slot >= 0 && slot < 8
                 ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
                 : 0.0f;
+            const auto invertPhase = slot >= 0 && slot < 8
+                && readParameter (irSlotPhaseParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
             weights[responseIndex] = audibleWeights[responseIndex];
             convolutionEngines[index]->setTargetSlotMix (
-                responseIndex, result.gain, result.delayMs, irPan);
+                responseIndex, result.gain, result.delayMs, irPan, invertPhase);
         }
 
         convolutionEngines[index]->setTargetWeights (weights, count);
