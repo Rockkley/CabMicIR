@@ -20,6 +20,7 @@ public:
 
     void setSlotClickCallback (std::function<void (int)> callback) { onSlotClicked = std::move (callback); }
     void setSlotMoveCallback (std::function<void (int, float)> callback) { onSlotMoved = std::move (callback); }
+    void setMicMoveCallback (std::function<void()> callback) { onMicMoved = std::move (callback); }
     void setSlotName (int slot, const juce::String& name);
     void setSlotWeight (int slot, float weight);
     void setSlotAngle (int slot, float angleDegrees);
@@ -45,5 +46,6 @@ private:
     juce::Point<float> dragOffset;
     std::function<void (int)> onSlotClicked;
     std::function<void (int, float)> onSlotMoved;
+    std::function<void()> onMicMoved;
 };
 } // namespace cabmicir
