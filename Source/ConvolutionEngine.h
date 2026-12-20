@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_dsp/juce_dsp.h>
+#include "FractionalDelay.h"
 #include <array>
 #include <atomic>
 #include <memory>
@@ -18,6 +19,9 @@ public:
     bool setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses);
     void setTargetWeights (const std::vector<float>& weights) noexcept;
     void setTargetWeights (const std::array<float, maximumSimultaneousIRs>& weights, std::size_t count) noexcept;
+    void setTargetSlotMix (std::size_t slot, float gain, double delayMs, float pan = 0.0f, bool invertPhase = false) noexcept;
+    /** Stereo balance gains; centre leaves both channels unchanged. */
+    static std::array<float, 2> stereoBalanceGains (float pan) noexcept;
     void clearImpulseResponses() noexcept;
     void setDryWet (float wet) noexcept;
     void setBypassed (bool shouldBypass) noexcept;

@@ -117,6 +117,11 @@ void CabinetView::paint (juce::Graphics& g)
         const auto weightB = juce::jlimit (0.0f, 1.0f, slotWeights[1][index]);
         const auto weight = std::max (weightA, weightB);
         const auto selected = selectedSlot == i;
+        const auto solo = slotSolo[index];
+        const auto muted = slotMute[index];
+        const auto pointColour = muted ? juce::Colour (0xffef6262)
+            : (solo ? juce::Colour (0xffffd36e)
+                    : (selected ? goldBright : juce::Colour (0xffc9d2dc)));
         const auto glowA = 10.0f + 17.0f * std::sqrt (weightA);
         const auto glowB = 10.0f + 17.0f * std::sqrt (weightB);
         if (weightA > 0.001f)
@@ -131,7 +136,7 @@ void CabinetView::paint (juce::Graphics& g)
                            glowB * 2.0f, glowB * 2.0f);
         }
 
-        g.setColour (selected ? goldBright : juce::Colour (0xffc9d2dc));
+        g.setColour (pointColour);
         g.fillEllipse (point.x - (selected ? 10.0f : 8.0f),
                        point.y - (selected ? 10.0f : 8.0f),
                        selected ? 20.0f : 16.0f, selected ? 20.0f : 16.0f);
@@ -156,12 +161,47 @@ void CabinetView::paint (juce::Graphics& g)
         }
     }
 
-    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto mic = micPoint (microphoneIndex);
         g.setColour (juce::Colours::black.withAlpha (0.35f));
         g.fillEllipse (mic.x - 23.0f, mic.y + 13.0f, 46.0f, 12.0f);
         drawMicrophone (g, mic, microphoneIndex);
+    }
+
+    if (hoveredSlot >= 0 && hoveredSlot < 8
+        && slotNames[static_cast<std::size_t> (hoveredSlot)] != "Empty")
+    {
+        constexpr float tooltipWidth = 246.0f;
+        constexpr float tooltipHeight = 58.0f;
+        const auto anchor = slotPoint (hoveredSlot);
+        auto x = anchor.x + 16.0f;
+        auto y = anchor.y + 16.0f;
+        if (x + tooltipWidth > static_cast<float> (getWidth()) - 5.0f)
+            x = anchor.x - tooltipWidth - 16.0f;
+        if (y + tooltipHeight > static_cast<float> (getHeight()) - 5.0f)
+            y = anchor.y - tooltipHeight - 16.0f;
+        x = juce::jlimit (5.0f, std::max (5.0f, static_cast<float> (getWidth()) - tooltipWidth - 5.0f), x);
+        y = juce::jlimit (5.0f, std::max (5.0f, static_cast<float> (getHeight()) - tooltipHeight - 5.0f), y);
+
+        const auto index = static_cast<std::size_t> (hoveredSlot);
+        const auto bounds = juce::Rectangle<float> (x, y, tooltipWidth, tooltipHeight);
+        g.setColour (juce::Colour (0xf0181e25));
+        g.fillRoundedRectangle (bounds, 7.0f);
+        g.setColour (goldBright.withAlpha (0.9f));
+        g.drawRoundedRectangle (bounds, 7.0f, 1.0f);
+        g.setColour (text);
+        g.setFont (juce::Font (10.5f, juce::Font::bold));
+        g.drawText ("IR " + juce::String (hoveredSlot + 1) + "  ·  "
+                    + slotNames[index].substring (0, 27),
+                    juce::Rectangle<float> (x + 9.0f, y + 5.0f, tooltipWidth - 18.0f, 16.0f),
+                    juce::Justification::centredLeft, true);
+        g.setFont (juce::Font (9.5f));
+        g.setColour (goldBright);
+        g.drawText ("GAIN   " + juce::String (slotGainDb[0][index], 1) + " dB     "
+                    + "DELAY   " + juce::String (slotDelayMs[0][index], 2) + " ms",
+                    juce::Rectangle<float> (x + 9.0f, y + 29.0f, tooltipWidth - 18.0f, 18.0f),
+                    juce::Justification::centredLeft);
     }
 }
 
@@ -261,6 +301,23 @@ void CabinetView::setSlotAngle (int slot, float angleDegrees)
     repaint();
 }
 
+void CabinetView::setSlotState (int slot, bool solo, bool mute)
+{
+    if (slot < 0 || slot >= 8) return;
+    slotSolo[static_cast<std::size_t> (slot)] = solo;
+    slotMute[static_cast<std::size_t> (slot)] = mute;
+    repaint();
+}
+
+void CabinetView::setSlotDistanceInfo (int slot, int microphoneIndex, float gainDb, float delayMs)
+{
+    if (slot < 0 || slot >= 8 || microphoneIndex < 0 || microphoneIndex >= 2) return;
+    const auto index = static_cast<std::size_t> (slot);
+    const auto mic = static_cast<std::size_t> (microphoneIndex);
+    slotGainDb[mic][index] = std::isfinite (gainDb) ? gainDb : 0.0f;
+    slotDelayMs[mic][index] = std::isfinite (delayMs) ? delayMs : 0.0f;
+}
+
 void CabinetView::setSelectedSlot (int slot)
 {
     selectedSlot = slot >= 0 && slot < 8 ? slot : -1;
@@ -278,6 +335,24 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
         if (point.getDistanceFrom (slotPoint (i)) <= 22.0f)
         {
             selectedSlot = i;
+            hoveredSlot = i;
+            hoverPosition = slotPoint (i);
+            if (event.mods.isRightButtonDown())
+            {
+                const auto id = "irSlot" + juce::String (i + 1) + "Solo";
+                const auto* current = parameters.getRawParameterValue (id);
+                setParameter (id, current != nullptr && current->load() >= 0.5f ? 0.0f : 1.0f);
+                repaint();
+                return;
+            }
+            if (event.getNumberOfClicks() >= 2)
+            {
+                const auto id = "irSlot" + juce::String (i + 1) + "Mute";
+                const auto* current = parameters.getRawParameterValue (id);
+                setParameter (id, current != nullptr && current->load() >= 0.5f ? 0.0f : 1.0f);
+                repaint();
+                return;
+            }
             draggingSlot = i;
             if (onSlotClicked) onSlotClicked (i);
             repaint();
@@ -302,7 +377,12 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
 void CabinetView::mouseDrag (const juce::MouseEvent& event)
 {
     if (draggingSlot >= 0)
+    {
         updateSlotFromPoint (draggingSlot, event.position);
+        hoveredSlot = draggingSlot;
+        hoverPosition = slotPoint (draggingSlot);
+        repaint();
+    }
     else if (draggingMic >= 0)
         updateMicFromPoint (draggingMic, event.position + dragOffset);
 }
@@ -313,5 +393,37 @@ void CabinetView::mouseUp (const juce::MouseEvent&)
     draggingMic = -1;
     dragOffset = {};
     setMouseCursor (juce::MouseCursor::NormalCursor);
+}
+
+void CabinetView::mouseMove (const juce::MouseEvent& event)
+{
+    auto nearestSlot = -1;
+    auto nearestDistance = 20.0f;
+    for (int slot = 0; slot < 8; ++slot)
+    {
+        if (slotNames[static_cast<std::size_t> (slot)] == "Empty") continue;
+        const auto distance = event.position.getDistanceFrom (slotPoint (slot));
+        if (distance <= nearestDistance)
+        {
+            nearestDistance = distance;
+            nearestSlot = slot;
+        }
+    }
+
+    if (nearestSlot != hoveredSlot || event.position.getDistanceFrom (hoverPosition) > 2.0f)
+    {
+        hoveredSlot = nearestSlot;
+        hoverPosition = event.position;
+        repaint();
+    }
+}
+
+void CabinetView::mouseExit (const juce::MouseEvent&)
+{
+    if (hoveredSlot >= 0)
+    {
+        hoveredSlot = -1;
+        repaint();
+    }
 }
 } // namespace cabmicir

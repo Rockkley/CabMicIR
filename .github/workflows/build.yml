@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master, radial-product-name-build ]
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls ]
   pull_request:
   workflow_dispatch:
 

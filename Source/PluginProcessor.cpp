@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "RadialMixer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -81,6 +82,23 @@ CabMicIRAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "outputGainDb", 1 }, "Output Gain",
         juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "distanceGainEnabled", 1 }, "Distance Controls IR Gain", true));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "distanceDelayEnabled", 1 }, "Distance Controls IR Delay", true));
+    for (int slot = 0; slot < 8; ++slot)
+    {
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        layout.add (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID { prefix + "Solo", 1 }, "IR " + juce::String (slot + 1) + " Solo", false));
+        layout.add (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID { prefix + "Mute", 1 }, "IR " + juce::String (slot + 1) + " Mute", false));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { prefix + "Pan", 1 }, "IR " + juce::String (slot + 1) + " Pan",
+            juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
+        layout.add (std::make_unique<juce::AudioParameterBool> (
+            juce::ParameterID { prefix + "Phase", 1 }, "IR " + juce::String (slot + 1) + " Invert Phase", false));
+    }
 
     juce::StringArray microphoneModels;
     microphoneModels.add ("Auto — from IR filename");
@@ -96,7 +114,6 @@ CabMicIRAudioProcessor::createParameterLayout()
         juce::ParameterID { "micModel", 1 }, "Microphone Model", microphoneModels, 0));
 
     addMicParameters (layout, 0, true);
-    addMicParameters (layout, 1, false);
     return layout;
 }
 
@@ -105,6 +122,16 @@ void CabMicIRAudioProcessor::cacheParameterPointers()
     bypassParameter = parameters.getRawParameterValue ("bypass");
     dryWetParameter = parameters.getRawParameterValue ("dryWet");
     outputGainParameter = parameters.getRawParameterValue ("outputGainDb");
+    distanceGainEnabledParameter = parameters.getRawParameterValue ("distanceGainEnabled");
+    distanceDelayEnabledParameter = parameters.getRawParameterValue ("distanceDelayEnabled");
+    for (int slot = 0; slot < 8; ++slot)
+    {
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        irSlotSoloParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Solo");
+        irSlotMuteParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Mute");
+        irSlotPanParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Pan");
+        irSlotPhaseParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Phase");
+    }
 
     for (int i = 0; i < microphoneCount; ++i)
     {
@@ -378,53 +405,78 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
     }
     wasBypassedOnAudioThread = false;
 
-    // Keep each radial blend driven by APVTS even when the editor is closed.
-    // Both microphone positions use the same spatial IR map but retain independent
-    // convolution engines and independently normalised weights.
+    // Recalculate the per-IR spatial controls from APVTS on the audio thread.
+    // This keeps distance gain/delay, Solo and Mute active even with the editor closed.
+    cabmicir::RadialMixer::Settings spatialSettings;
+    spatialSettings.distanceControlsGain = readParameter (distanceGainEnabledParameter, 1.0f) >= 0.5f;
+    spatialSettings.distanceControlsDelay = readParameter (distanceDelayEnabledParameter, 1.0f) >= 0.5f;
+    spatialSettings.maximumDelayMs = 12.0;
+    spatialSettings.minimumGainAtCentre = 0.20;
+
     for (int microphoneIndex = 0; microphoneIndex < microphoneCount; ++microphoneIndex)
     {
         const auto index = static_cast<std::size_t> (microphoneIndex);
+        const auto& responses = loadedImpulseResponses[index];
+        const auto& slotIndices = savedIRSlotIndices[index];
+        const auto& angles = savedIRFileAngles[index];
         const auto micX = readParameter (micParameterPointers[index].x,
                                          microphoneIndex == 0 ? 50.0f : 72.0f);
         const auto micY = readParameter (micParameterPointers[index].y, 50.0f);
-        if (std::abs (micX - lastRadialMicX[index]) > 0.001f
-            || std::abs (micY - lastRadialMicY[index]) > 0.001f)
+        lastRadialMicX[index] = micX;
+        lastRadialMicY[index] = micY;
+
+        std::array<float, cabmicir::ConvolutionEngine::maximumSimultaneousIRs> weights {};
+        if (responses.empty())
         {
-            const auto& responses = loadedImpulseResponses[index];
-            const auto& slotIndices = savedIRSlotIndices[index];
-            const auto& angles = savedIRFileAngles[index];
-            if (! responses.empty())
-            {
-                std::array<float, cabmicir::ConvolutionEngine::maximumSimultaneousIRs> weights {};
-                const auto count = std::min (responses.size(), weights.size());
-                const auto queryX = (micX / 50.0f - 1.0f) * 0.78;
-                const auto queryY = (micY / 50.0f - 1.0f) * 0.78;
-                double total = 0.0;
-                for (std::size_t i = 0; i < count; ++i)
-                {
-                    const auto slot = i < slotIndices.size() ? slotIndices[i] : static_cast<int> (i);
-                    const auto defaultAngle = -90.0 + 45.0 * static_cast<double> (slot);
-                    const auto angleDegrees = slot >= 0 && static_cast<std::size_t> (slot) < angles.size()
-                        ? static_cast<double> (angles[static_cast<std::size_t> (slot)]) : defaultAngle;
-                    const auto angle = angleDegrees * juce::MathConstants<double>::pi / 180.0;
-                    const auto dx = queryX - 0.91 * std::cos (angle);
-                    const auto dy = queryY - 0.91 * std::sin (angle);
-                    const auto rawWeight = 1.0 / (dx * dx + dy * dy + 0.0125);
-                    weights[i] = static_cast<float> (rawWeight);
-                    total += rawWeight;
-                }
-
-                if (total > 0.0 && std::isfinite (total))
-                    for (std::size_t i = 0; i < count; ++i)
-                        weights[i] = static_cast<float> (static_cast<double> (weights[i]) / total);
-
-                convolutionEngines[index]->setTargetWeights (weights, count);
-                for (std::size_t i = 0; i < count; ++i)
-                    loadedImpulseResponses[index][i].weight = weights[i];
-            }
-            lastRadialMicX[index] = micX;
-            lastRadialMicY[index] = micY;
+            convolutionEngines[index]->setTargetWeights (weights, 0);
+            continue;
         }
+
+        const auto count = std::min (responses.size(), weights.size());
+        std::array<cabmicir::RadialMixer::IRControl, cabmicir::RadialMixer::maximumIRs> controls {};
+        for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
+        {
+            const auto slot = responseIndex < slotIndices.size()
+                ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
+            if (slot < 0 || slot >= 8) continue;
+
+            const auto defaultAngle = -90.0 + 45.0 * static_cast<double> (slot);
+            const auto angle = static_cast<std::size_t> (slot) < angles.size()
+                ? static_cast<double> (angles[static_cast<std::size_t> (slot)]) : defaultAngle;
+            controls[responseIndex].angleDegrees = angle;
+            controls[responseIndex].loaded = true;
+            controls[responseIndex].solo = readParameter (
+                irSlotSoloParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
+            controls[responseIndex].muted = readParameter (
+                irSlotMuteParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
+        }
+
+        const auto microphonePoint = cabmicir::RadialMixer::Point {
+            (static_cast<double> (micX) / 50.0 - 1.0) * 0.78,
+            (static_cast<double> (micY) / 50.0 - 1.0) * 0.78
+        };
+        const auto spatialResults = cabmicir::RadialMixer::calculate (
+            microphonePoint, controls, spatialSettings);
+
+        const auto audibleWeights = cabmicir::RadialMixer::equalAudibleWeights (controls, spatialResults);
+        for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
+        {
+            const auto& result = spatialResults[responseIndex];
+            const auto slot = responseIndex < slotIndices.size()
+                ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
+            const auto irPan = slot >= 0 && slot < 8
+                ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
+                : 0.0f;
+            const auto invertPhase = slot >= 0 && slot < 8
+                && readParameter (irSlotPhaseParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
+            weights[responseIndex] = audibleWeights[responseIndex];
+            convolutionEngines[index]->setTargetSlotMix (
+                responseIndex, result.gain, result.delayMs, irPan, invertPhase);
+        }
+
+        convolutionEngines[index]->setTargetWeights (weights, count);
+        for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
+            loadedImpulseResponses[index][responseIndex].weight = weights[responseIndex];
     }
 
     std::array<bool, microphoneCount> activeMics {};

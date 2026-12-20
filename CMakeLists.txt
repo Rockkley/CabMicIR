@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.1.0 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.2.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -73,6 +73,8 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/PositionInterpolator.h
             Source/ConvolutionEngine.cpp
             Source/ConvolutionEngine.h
+            Source/RadialMixer.cpp
+            Source/RadialMixer.h
             Source/FractionalDelay.cpp
             Source/FractionalDelay.h
             Source/GUI/CabinetView.cpp
@@ -114,6 +116,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(CabMicIRPositioningTests
         Tests/PositioningTests.cpp
+        Source/RadialMixer.cpp
         Source/IRLibrary.cpp
         Source/PositionInterpolator.cpp
     )
@@ -125,6 +128,19 @@ if(BUILD_TESTING)
         target_compile_options(CabMicIRPositioningTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME CabMicIR.Positioning COMMAND CabMicIRPositioningTests)
+
+    add_executable(CabMicIRRadialMixerTests
+        Tests/RadialMixerTests.cpp
+        Source/RadialMixer.cpp
+    )
+    target_include_directories(CabMicIRRadialMixerTests PRIVATE Source)
+    target_compile_features(CabMicIRRadialMixerTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(CabMicIRRadialMixerTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(CabMicIRRadialMixerTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME CabMicIR.RadialMixer COMMAND CabMicIRRadialMixerTests)
 
     # Exercise the actual processor code against JUCE, including host-state recall,
     # sample-rate changes, IR blend persistence, finite audio output and bypass.
