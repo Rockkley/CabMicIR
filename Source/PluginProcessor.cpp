@@ -321,6 +321,26 @@ std::vector<juce::String> CabMicIRAudioProcessor::getMicIRFilePaths (int microph
     return savedIRFilePaths[static_cast<std::size_t> (microphoneIndex)];
 }
 
+void CabMicIRAudioProcessor::setMicIRFileAngles (int microphoneIndex, const std::vector<float>& angles)
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return;
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    auto& stored = savedIRFileAngles[static_cast<std::size_t> (microphoneIndex)];
+    stored.clear();
+    stored.reserve (angles.size());
+    for (const auto angle : angles)
+        stored.push_back (std::isfinite (angle) ? std::fmod (angle + 3600.0f, 360.0f) : 0.0f);
+}
+
+std::vector<float> CabMicIRAudioProcessor::getMicIRFileAngles (int microphoneIndex) const
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return {};
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    return savedIRFileAngles[static_cast<std::size_t> (microphoneIndex)];
+}
+
 void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
                                                 int startSample, int numSamples) noexcept
 {
@@ -513,7 +533,7 @@ juce::AudioProcessorEditor* CabMicIRAudioProcessor::createEditor()
 void CabMicIRAudioProcessor::getStateInformation (juce::MemoryBlock& destinationData)
 {
     auto state = parameters.copyState();
-    state.setProperty ("stateVersion", currentStateVersion, nullptr);
+    state.setProperty ("stateVersion", currentStateVersion + 1, nullptr);
     const auto oldPathState = state.getChildWithName ("IRFilePaths");
     if (oldPathState.isValid()) state.removeChild (oldPathState, nullptr);
     {
@@ -522,10 +542,14 @@ void CabMicIRAudioProcessor::getStateInformation (juce::MemoryBlock& destination
         for (int mic = 0; mic < microphoneCount; ++mic)
         {
             juce::ValueTree micNode (mic == 0 ? "MicA" : "MicB");
-            for (const auto& path : savedIRFilePaths[static_cast<std::size_t> (mic)])
+            const auto& paths = savedIRFilePaths[static_cast<std::size_t> (mic)];
+            const auto& angles = savedIRFileAngles[static_cast<std::size_t> (mic)];
+            for (std::size_t i = 0; i < paths.size(); ++i)
             {
                 juce::ValueTree fileNode ("File");
-                fileNode.setProperty ("path", path, nullptr);
+                fileNode.setProperty ("path", paths[i], nullptr);
+                if (i < angles.size())
+                    fileNode.setProperty ("angleDeg", angles[i], nullptr);
                 micNode.addChild (fileNode, -1, nullptr);
             }
             pathState.addChild (micNode, -1, nullptr);
@@ -550,13 +574,22 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
             {
                 const auto pathState = restoredState.getChildWithName ("IRFilePaths");
                 std::array<std::vector<juce::String>, microphoneCount> restoredPaths;
+                std::array<std::vector<float>, microphoneCount> restoredAngles;
                 for (int mic = 0; mic < microphoneCount; ++mic)
                 {
                     const auto micNode = pathState.getChildWithName (mic == 0 ? "MicA" : "MicB");
                     for (int child = 0; child < micNode.getNumChildren(); ++child)
                     {
-                        const auto path = micNode.getChild (child).getProperty ("path").toString();
-                        if (path.isNotEmpty()) restoredPaths[static_cast<std::size_t> (mic)].push_back (path);
+                        const auto fileNode = micNode.getChild (child);
+                        const auto path = fileNode.getProperty ("path").toString();
+                        if (path.isNotEmpty())
+                        {
+                            restoredPaths[static_cast<std::size_t> (mic)].push_back (path);
+                            const auto defaultAngle = -90.0f + 45.0f * static_cast<float> (child);
+                            const auto angle = static_cast<float> (fileNode.getProperty ("angleDeg", defaultAngle));
+                            restoredAngles[static_cast<std::size_t> (mic)].push_back (
+                                std::isfinite (angle) ? angle : defaultAngle);
+                        }
                     }
                 }
                 // Keep file metadata out of APVTS's parameter tree; it is serialized
@@ -565,6 +598,7 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
                 parameters.replaceState (restoredState);
                 const std::lock_guard<std::mutex> lock (impulseResponseMutex);
                 savedIRFilePaths = std::move (restoredPaths);
+                savedIRFileAngles = std::move (restoredAngles);
             }
         }
     }
