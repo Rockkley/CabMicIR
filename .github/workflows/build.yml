@@ -35,10 +35,6 @@ jobs:
         include:
           - label: Windows x64
             os: windows-2022
-          - label: macOS Universal
-            os: macos-15
-          - label: Linux x64
-            os: ubuntu-24.04
 
     runs-on: ${{ matrix.os }}
 
