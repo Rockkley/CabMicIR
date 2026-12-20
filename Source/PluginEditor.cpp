@@ -39,7 +39,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     });
     cabinetView.setMicMoveCallback ([this] (int microphoneIndex)
     {
-        if (microphoneIndex < 0 || microphoneIndex >= 2)
+        if (microphoneIndex < 0 || microphoneIndex >= CabMicIRAudioProcessor::microphoneCount)
             return;
         const auto index = static_cast<std::size_t> (microphoneIndex);
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
@@ -73,8 +73,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addAndMakeVisible (randomizeIRButton);
     addAndMakeVisible (evenlySpaceIRButton);
 
-    // Each microphone owns its gain, pan, depth, manual delay and phase controls.
-    // The shared IR map is blended independently for the two microphone positions.
+    // One microphone drives one shared field of independently processed IRs.
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
@@ -92,7 +91,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             &micDelayLabels[static_cast<std::size_t> (microphoneIndex)]
         };
         const std::array<juce::String, 4> captions {
-            labelPrefix + "Gain (dB)", labelPrefix + "Pan",
+            "Mic Gain (dB)", "Mic Pan",
             labelPrefix + "Depth (cm)", labelPrefix + "Delay (ms)"
         };
         const std::array<juce::String, 4> suffixes { "GainDb", "Pan", "DepthCm", "DelayMs" };
@@ -515,8 +514,7 @@ void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
         if (responses.empty())
             audioProcessor.clearMicImpulseResponses (microphoneIndex);
         else if (! audioProcessor.setMicImpulseResponses (microphoneIndex, responses))
-            statusLabel.setText ("Could not activate the selected IR set for Mic "
-                                 + juce::String (microphoneIndex == 0 ? "A" : "B") + ".",
+            statusLabel.setText ("Could not activate the selected IR set for the microphone.",
                                  juce::dontSendNotification);
         audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
         audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
