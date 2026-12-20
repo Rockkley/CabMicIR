@@ -22,7 +22,7 @@ void addMicParameters (juce::AudioProcessorValueTreeState::ParameterLayout& layo
                        int microphoneIndex,
                        bool enabledByDefault)
 {
-    const auto prefix = microphoneIndex == 0 ? "Mic A " : "Mic B ";
+    const auto prefix = "Mic ";
     const auto id = [microphoneIndex] (const juce::String& suffix)
     {
         return juce::ParameterID { micParameterId (microphoneIndex, suffix), 1 };
