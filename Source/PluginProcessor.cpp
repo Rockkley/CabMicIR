@@ -81,6 +81,19 @@ CabMicIRAudioProcessor::createParameterLayout()
         juce::ParameterID { "outputGainDb", 1 }, "Output Gain",
         juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
 
+    juce::StringArray microphoneModels;
+    microphoneModels.add ("Auto — from IR filename");
+    microphoneModels.add ("Dynamic — pencil");
+    microphoneModels.add ("Dynamic — ball grille");
+    microphoneModels.add ("Condenser — large diaphragm");
+    microphoneModels.add ("Condenser — pencil");
+    microphoneModels.add ("Ribbon — rectangular");
+    microphoneModels.add ("Vintage broadcast");
+    microphoneModels.add ("Unknown");
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "micModel", 1 }, "Microphone Model", microphoneModels, 0));
+
     addMicParameters (layout, 0, true);
     addMicParameters (layout, 1, false);
     return layout;
@@ -271,11 +284,25 @@ bool CabMicIRAudioProcessor::hasMicImpulseResponses (int microphoneIndex) const 
     return micHasIR[static_cast<std::size_t> (microphoneIndex)].load (std::memory_order_acquire);
 }
 
-void CabMicIRAudioProcessor::setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights) noexcept
+void CabMicIRAudioProcessor::setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights)
 {
     if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
         return;
-    convolutionEngines[static_cast<std::size_t> (microphoneIndex)]->setTargetWeights (weights);
+
+    const auto index = static_cast<std::size_t> (microphoneIndex);
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+
+    // Keep the last user-selected blend in the cached IR descriptors. prepareToPlay()
+    // rebuilds the convolution engines on a sample-rate / bus-layout change, and must
+    // restore the current spatial blend rather than reverting to equal weights.
+    auto& cachedResponses = loadedImpulseResponses[index];
+    for (std::size_t i = 0; i < cachedResponses.size(); ++i)
+    {
+        const auto valid = i < weights.size() && std::isfinite (weights[i]) && weights[i] > 0.0f;
+        cachedResponses[i].weight = valid ? weights[i] : 0.0f;
+    }
+
+    convolutionEngines[index]->setTargetWeights (weights);
 }
 
 void CabMicIRAudioProcessor::setMicIRFilePaths (int microphoneIndex, const std::vector<juce::String>& paths)
