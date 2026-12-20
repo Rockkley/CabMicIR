@@ -165,7 +165,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             slotPaths[index] = emptySlotPath;
             slotAngles[index] = defaultAngleForSlot (i);
             cabinetView.setSlotName (i, "Empty");
-            cabinetView.setSlotWeight (i, 0.0f);
+            cabinetView.setSlotWeight (i, 0.0f, 0);
+            cabinetView.setSlotWeight (i, 0.0f, 1);
             cabinetView.setSlotAngle (i, slotAngles[index]);
             rebuildImpulseSet();
             refreshSlotList();
