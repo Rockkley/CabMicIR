@@ -310,15 +310,19 @@ void CabMicIRAudioProcessorEditor::loadIRIntoSlot (int slot, const juce::File& f
 void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
 {
     std::vector<cabmicir::WeightedImpulseResponse> responses;
+    std::vector<int> responseSlots;
     responses.reserve (slotCount);
-    for (const auto& slot : slotResponses)
-        if (slot != nullptr)
+    responseSlots.reserve (slotCount);
+    for (int slotIndex = 0; slotIndex < slotCount; ++slotIndex)
+        if (slotResponses[static_cast<std::size_t> (slotIndex)] != nullptr)
         {
-            auto copy = *slot;
+            auto copy = *slotResponses[static_cast<std::size_t> (slotIndex)];
             copy.weight = 1.0f;
             responses.push_back (std::move (copy));
+            responseSlots.push_back (slotIndex);
         }
 
+    audioProcessor.setMicIRSlotIndices (0, responseSlots);
     if (responses.empty())
         audioProcessor.clearMicImpulseResponses (0);
     else if (! audioProcessor.setMicImpulseResponses (0, responses))
