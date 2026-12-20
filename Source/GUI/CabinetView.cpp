@@ -22,7 +22,8 @@ CabinetView::CabinetView (juce::AudioProcessorValueTreeState& state)
     {
         slotNames[static_cast<std::size_t> (i)] = "Empty";
         slotAngles[static_cast<std::size_t> (i)] = -90.0f + 45.0f * static_cast<float> (i);
-        slotWeights[static_cast<std::size_t> (i)] = 0.0f;
+        slotWeights[0][static_cast<std::size_t> (i)] = 0.0f;
+        slotWeights[1][static_cast<std::size_t> (i)] = 0.0f;
     }
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
@@ -101,7 +102,7 @@ void CabinetView::paint (juce::Graphics& g)
     g.drawText ("SPEAKER / IR FIELD", 0, 8, getWidth(), 18, juce::Justification::centred);
     g.setColour (muted);
     g.setFont (juce::Font (10.0f));
-    g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE MIC INSIDE THE CIRCLE",
+    g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE MIC A / MIC B INSIDE THE FIELD",
                 4, getHeight() - 22, getWidth() - 8, 16, juce::Justification::centred);
 
     // Draw only occupied IR positions. Each point's halo shows its current blend share.
