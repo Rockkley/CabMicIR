@@ -17,6 +17,7 @@ public:
     void reset() noexcept;
     bool setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses);
     void setTargetWeights (const std::vector<float>& weights) noexcept;
+    void setTargetWeights (const std::array<float, maximumSimultaneousIRs>& weights, std::size_t count) noexcept;
     void clearImpulseResponses() noexcept;
     void setDryWet (float wet) noexcept;
     void setBypassed (bool shouldBypass) noexcept;
