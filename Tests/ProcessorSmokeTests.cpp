@@ -85,7 +85,7 @@ int main()
     setParameter (*processor, "irSlot3Phase", 0.0f);
     setParameter (*processor, "distanceGainEnabled", 1.0f);
     setParameter (*processor, "distanceDelayEnabled", 1.0f);
-    setParameter (*processor, "micAX", 100.0f);
+    setParameter (*processor, "micAX", 50.0f);
     setParameter (*processor, "micAY", 50.0f);
     processor->setMicIRFileAngles (0, { 0.0f, 180.0f });
     processor->setMicIRSlotIndices (0, { 0, 1 });
@@ -96,8 +96,8 @@ int main()
     mainIR.audio.setSize (1, 128); mainIR.audio.clear(); mainIR.audio.setSample (0, 0, 1.0f);
     cabmicir::WeightedImpulseResponse secondIR;
     secondIR.sampleRate = 48000.0; secondIR.weight = 1.0f; secondIR.id = "second";
-    secondIR.audio.setSize (1, 128); secondIR.audio.clear();
-    check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
+    secondIR.audio.setSize (1, 128); secondIR.audio.clear(); secondIR.audio.setSample (0, 0, 1.0f);
+    setParameter (*processor, "irSlot2Phase", 1.0f);\n    check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
            "single microphone accepts multiple parallel IRs");
     check (processor->hasMicImpulseResponses (0), "single convolution path is active");
 
@@ -123,7 +123,21 @@ int main()
             }
     }
     check (allFinite, "parallel IR output contains only finite samples");
-    check (peak > 0.01f, "parallel IR convolution remains active after sample-rate rebuild");
+    check (peak < 0.002f, "inverting one of two identical, equidistant IRs cancels the parallel sum");
+
+    setParameter (*processor, "irSlot2Phase", 0.0f);
+    peak = 0.0f;
+    for (int block = 0; block < 30; ++block)
+    {
+        for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+            for (int s = 0; s < audio.getNumSamples(); ++s) audio.setSample (ch, s, 0.1f);
+        processor->processBlock (audio, midi);
+        if (block >= 28)
+            for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+                for (int s = 0; s < audio.getNumSamples(); ++s)
+                    peak = std::max (peak, std::abs (audio.getSample (ch, s)));
+    }
+    check (peak > 0.01f, "parallel IR sum returns when per-IR phase inversion is disabled");
 
     setParameter (*processor, "bypass", 1.0f);
     for (int ch = 0; ch < audio.getNumChannels(); ++ch)
