@@ -342,8 +342,8 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
 
     const auto* xParameter = audioProcessor.parameters.getRawParameterValue ("micAX");
     const auto* yParameter = audioProcessor.parameters.getRawParameterValue ("micAY");
-    const auto micX = (xParameter != nullptr ? xParameter->load() : 50.0f) / 50.0f - 1.0f;
-    const auto micY = (yParameter != nullptr ? yParameter->load() : 50.0f) / 50.0f - 1.0f;
+    const auto micX = ((xParameter != nullptr ? xParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
+    const auto micY = ((yParameter != nullptr ? yParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
 
     std::vector<float> weights (static_cast<std::size_t> (compactIndex), 0.0f);
     std::vector<double> rawWeights (static_cast<std::size_t> (compactIndex), 0.0);
@@ -361,8 +361,8 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
 
         const auto angle = static_cast<double> (slotAngles[static_cast<std::size_t> (slot)])
                          * juce::MathConstants<double>::pi / 180.0;
-        const auto nodeX = std::cos (angle);
-        const auto nodeY = std::sin (angle);
+        const auto nodeX = 0.91 * std::cos (angle);
+        const auto nodeY = 0.91 * std::sin (angle);
         const auto dx = static_cast<double> (micX) - nodeX;
         const auto dy = static_cast<double> (micY) - nodeY;
         const auto distanceSquared = dx * dx + dy * dy;
