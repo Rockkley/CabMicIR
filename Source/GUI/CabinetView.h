@@ -7,7 +7,7 @@
 
 namespace cabmicir
 {
-/** Circular IR field: up to eight movable IR anchors on the rim and one mic inside. */
+/** Shared 2D speaker/IR field with eight movable IR anchors and two independent mic markers. */
 class CabinetView final : public juce::Component
 {
 public:
@@ -20,9 +20,9 @@ public:
 
     void setSlotClickCallback (std::function<void (int)> callback) { onSlotClicked = std::move (callback); }
     void setSlotMoveCallback (std::function<void (int, float)> callback) { onSlotMoved = std::move (callback); }
-    void setMicMoveCallback (std::function<void()> callback) { onMicMoved = std::move (callback); }
+    void setMicMoveCallback (std::function<void (int)> callback) { onMicMoved = std::move (callback); }
     void setSlotName (int slot, const juce::String& name);
-    void setSlotWeight (int slot, float weight);
+    void setSlotWeight (int slot, float weight, int microphoneIndex = 0);
     void setSlotAngle (int slot, float angleDegrees);
     void setSelectedSlot (int slot);
 
@@ -30,22 +30,22 @@ private:
     juce::Point<float> fieldCentre() const;
     float fieldRadius() const;
     juce::Point<float> slotPoint (int slot) const;
-    juce::Point<float> micPoint() const;
+    juce::Point<float> micPoint (int microphoneIndex) const;
     void setParameter (const juce::String& id, float value);
-    void updateMicFromPoint (juce::Point<float> point);
+    void updateMicFromPoint (int microphoneIndex, juce::Point<float> point);
     void updateSlotFromPoint (int slot, juce::Point<float> point);
-    void drawMicrophone (juce::Graphics& g, juce::Point<float> anchor) const;
+    void drawMicrophone (juce::Graphics& g, juce::Point<float> anchor, int microphoneIndex) const;
 
     juce::AudioProcessorValueTreeState& parameters;
     std::array<juce::String, 8> slotNames {};
-    std::array<float, 8> slotWeights {};
+    std::array<std::array<float, 8>, 2> slotWeights {};
     std::array<float, 8> slotAngles {};
     int selectedSlot = -1;
     int draggingSlot = -1;
-    bool draggingMic = false;
+    int draggingMic = -1;
     juce::Point<float> dragOffset;
     std::function<void (int)> onSlotClicked;
     std::function<void (int, float)> onSlotMoved;
-    std::function<void()> onMicMoved;
+    std::function<void (int)> onMicMoved;
 };
 } // namespace cabmicir
