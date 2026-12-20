@@ -51,10 +51,13 @@ int main()
         "__CABMICIR_EMPTY_SLOT__"
     };
     processor->setMicIRFilePaths (0, storedPaths);
+    const std::vector<float> storedAngles { 12.5f, 64.0f, 111.0f, 156.0f, 205.0f, 251.0f, 310.0f };
+    processor->setMicIRFileAngles (0, storedAngles);
 
     juce::MemoryBlock state;
     processor->getStateInformation (state);
     processor->setMicIRFilePaths (0, {});
+    processor->setMicIRFileAngles (0, {});
     setParameter (*processor, "micModel", 0.0f);
     processor->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
 
@@ -62,6 +65,8 @@ int main()
            "microphone model choice is restored from host state");
     check (processor->getMicIRFilePaths (0) == storedPaths,
            "missing and empty IR slot paths are preserved in host state");
+    check (processor->getMicIRFileAngles (0) == storedAngles,
+           "custom polar positions for IR points are preserved in host state");
 
     constexpr int blockSize = 512;
     processor->prepareToPlay (48000.0, blockSize);
