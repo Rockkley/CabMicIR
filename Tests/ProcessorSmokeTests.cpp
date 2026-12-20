@@ -14,13 +14,13 @@ namespace
 int failures = 0;
 void check (bool condition, const char* message)
 {
-    if (! condition) { std::cerr << "FAIL: " << message << '\\n'; ++failures; }
+    if (! condition) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
 }
 void setParameter (CabMicIRAudioProcessor& processor, const juce::String& id, float value)
 {
     if (auto* parameter = processor.parameters.getParameter (id))
         parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
-    else { std::cerr << "FAIL: missing parameter " << id << '\\n'; ++failures; }
+    else { std::cerr << "FAIL: missing parameter " << id << '\n'; ++failures; }
 }
 }
 
@@ -138,6 +138,6 @@ int main()
     check (bypassTransparent, "bypass passes input unchanged");
     processor->releaseResources();
 
-    if (failures == 0) std::cout << "All CabMicIR processor smoke tests passed.\\n";
+    if (failures == 0) std::cout << "All CabMicIR processor smoke tests passed.\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
