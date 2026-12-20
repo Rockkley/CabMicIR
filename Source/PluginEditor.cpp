@@ -68,6 +68,10 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addIRButton.setColour (juce::TextButton::textColourOffId, accent);
     addIRButton.onClick = [this] { chooseIRForNextSlot(); };
 
+    randomizeIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    randomizeIRButton.setColour (juce::TextButton::textColourOffId, foreground);
+    evenlySpaceIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    evenlySpaceIRButton.setColour (juce::TextButton::textColourOffId, foreground);
     randomizeIRButton.onClick = [this] { distributeImpulsePoints (true); };
     evenlySpaceIRButton.onClick = [this] { distributeImpulsePoints (false); };
     addAndMakeVisible (randomizeIRButton);
@@ -141,7 +145,11 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     }
 
     distanceGainButton.setClickingTogglesState (true);
+    distanceGainButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    distanceGainButton.setColour (juce::TextButton::textColourOffId, foreground);
     distanceDelayButton.setClickingTogglesState (true);
+    distanceDelayButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    distanceDelayButton.setColour (juce::TextButton::textColourOffId, foreground);
     distanceGainButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
     distanceDelayButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
     addAndMakeVisible (distanceGainButton);
@@ -169,10 +177,15 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         addAndMakeVisible (slotLabels[index]);
 
         loadButtons[index].setButtonText ("Load");
+        loadButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+        loadButtons[index].setColour (juce::TextButton::textColourOffId, foreground);
         loadButtons[index].onClick = [this, i] { chooseIRForSlot (i); };
         addAndMakeVisible (loadButtons[index]);
 
         clearButtons[index].setButtonText ("×");
+        clearButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+        clearButtons[index].setColour (juce::TextButton::textColourOffId, muted);
+        clearButtons[index].setTooltip ("Remove this impulse response");
         clearButtons[index].onClick = [this, i]
         {
             const auto index = static_cast<std::size_t> (i);
