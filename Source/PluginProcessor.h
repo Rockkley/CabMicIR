@@ -57,6 +57,7 @@ public:
     std::vector<juce::String> getMicIRFilePaths (int microphoneIndex) const;
     void setMicIRFileAngles (int microphoneIndex, const std::vector<float>& angles);
     std::vector<float> getMicIRFileAngles (int microphoneIndex) const;
+    void setMicIRSlotIndices (int microphoneIndex, const std::vector<int>& slotIndices);
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -88,6 +89,9 @@ private:
     std::array<std::vector<cabmicir::WeightedImpulseResponse>, microphoneCount> loadedImpulseResponses;
     std::array<std::vector<juce::String>, microphoneCount> savedIRFilePaths;
     std::array<std::vector<float>, microphoneCount> savedIRFileAngles;
+    std::array<std::vector<int>, microphoneCount> savedIRSlotIndices;
+    float lastRadialMicX = -1000.0f;
+    float lastRadialMicY = -1000.0f;
     mutable std::mutex impulseResponseMutex;
     std::array<juce::AudioBuffer<float>, microphoneCount> micScratchBuffers;
     juce::AudioBuffer<float> dryScratchBuffer;
