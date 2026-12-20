@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master ]
+    branches: [ main, master, radial-product-name-build ]
   pull_request:
   workflow_dispatch:
 
