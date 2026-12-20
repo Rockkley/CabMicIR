@@ -16,37 +16,39 @@ public:
     void resized() override;
 
 private:
-    static constexpr int slotCount = 7;
+    static constexpr int slotCount = 8;
+    static constexpr const char* emptySlotPath = "__CABMICIR_EMPTY_SLOT__";
+
     void chooseIRForSlot (int slot);
+    void chooseIRForNextSlot();
     void loadIRIntoSlot (int slot, const juce::File& file);
     void rebuildImpulseSet();
     void applyPositionBlend();
     void refreshSlotList();
-    int detectMicShape (const juce::String& filename) const;
-    void updateMicShapeFromAuto();
     void addSlider (juce::Slider& slider, juce::Label& label, const juce::String& caption);
+    int findFreeSlot() const;
+    void storeSlotMetadata();
 
     CabMicIRAudioProcessor& audioProcessor;
     cabmicir::CabinetView cabinetView;
 
-    juce::Label titleLabel, statusLabel, micModelLabel, xLabel, depthLabel, wetLabel, outputLabel;
-    juce::ComboBox micModelBox;
+    juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel;
+    juce::TextButton addIRButton { "Add IR" };
     juce::TextButton enableMicButton { "Mic enabled" }, bypassButton { "Bypass" };
-    juce::Slider xSlider, depthSlider, wetSlider, outputSlider;
+    juce::Slider wetSlider, outputSlider;
+
     std::array<juce::Label, slotCount> slotLabels;
     std::array<juce::TextButton, slotCount> loadButtons;
     std::array<juce::TextButton, slotCount> clearButtons;
     std::array<std::unique_ptr<cabmicir::WeightedImpulseResponse>, slotCount> slotResponses;
     std::array<juce::String, slotCount> slotNames {};
     std::array<juce::String, slotCount> slotPaths {};
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 4> sliderAttachments;
+    std::array<float, slotCount> slotAngles {};
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 2> sliderAttachments;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 2> buttonAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> micModelAttachment;
 
     int selectedSlot = -1;
-    int autoMicShape = 0;
-    bool autoMicSelection = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CabMicIRAudioProcessorEditor)
 };
