@@ -18,12 +18,12 @@ float defaultAngleForSlot (int slot)
 CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcessor& processor)
     : juce::AudioProcessorEditor (&processor), audioProcessor (processor), cabinetView (processor.parameters)
 {
-    titleLabel.setText ("CabMicIR", juce::dontSendNotification);
+    titleLabel.setText ("CabMicIR Radial", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (25.0f, juce::Font::bold));
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
 
-    statusLabel.setText ("Load 1–8 WAV impulses. Drag their markers around the circle; move the mic inside it.",
+    statusLabel.setText ("Load up to 8 spatial WAV impulses. Move Mic A and Mic B independently; depth adds acoustic delay.",
                          juce::dontSendNotification);
     statusLabel.setColour (juce::Label::textColourId, muted);
     statusLabel.setFont (juce::Font (11.5f));
@@ -36,12 +36,16 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         cabinetView.setSelectedSlot (slot);
         refreshSlotList();
     });
-    cabinetView.setMicMoveCallback ([this]
+    cabinetView.setMicMoveCallback ([this] (int microphoneIndex)
     {
-        const auto* x = audioProcessor.parameters.getRawParameterValue ("micAX");
-        const auto* y = audioProcessor.parameters.getRawParameterValue ("micAY");
-        lastMicX = x != nullptr ? x->load() : 50.0f;
-        lastMicY = y != nullptr ? y->load() : 50.0f;
+        if (microphoneIndex < 0 || microphoneIndex >= 2)
+            return;
+        const auto index = static_cast<std::size_t> (microphoneIndex);
+        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+        const auto* x = audioProcessor.parameters.getRawParameterValue (prefix + "X");
+        const auto* y = audioProcessor.parameters.getRawParameterValue (prefix + "Y");
+        lastMicX[index] = x != nullptr ? x->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
+        lastMicY[index] = y != nullptr ? y->load() : 50.0f;
         applyPositionBlend();
     });
     cabinetView.setSlotMoveCallback ([this] (int slot, float angle)
@@ -63,22 +67,77 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addIRButton.setColour (juce::TextButton::textColourOffId, accent);
     addIRButton.onClick = [this] { chooseIRForNextSlot(); };
 
-    const std::array<juce::Slider*, 2> sliders { &wetSlider, &outputSlider };
-    const std::array<juce::Label*, 2> labels { &wetLabel, &outputLabel };
-    const std::array<juce::String, 2> captions { "IR blend · wet (%)", "Output level (dB)" };
-    const std::array<juce::String, 2> ids { "dryWet", "outputGainDb" };
-    for (std::size_t i = 0; i < sliders.size(); ++i)
+    // Each microphone owns its gain, pan, depth, manual delay and phase controls.
+    // The shared IR map is blended independently for the two microphone positions.
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
     {
-        addSlider (*sliders[i], *labels[i], captions[i]);
-        sliderAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
-            processor.parameters, ids[i], *sliders[i]);
+        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+        const auto labelPrefix = microphoneIndex == 0 ? juce::String ("A ") : juce::String ("B ");
+        const std::array<juce::Slider*, 4> micSliders {
+            &micGainSliders[static_cast<std::size_t> (microphoneIndex)],
+            &micPanSliders[static_cast<std::size_t> (microphoneIndex)],
+            &micDepthSliders[static_cast<std::size_t> (microphoneIndex)],
+            &micDelaySliders[static_cast<std::size_t> (microphoneIndex)]
+        };
+        const std::array<juce::Label*, 4> micLabels {
+            &micGainLabels[static_cast<std::size_t> (microphoneIndex)],
+            &micPanLabels[static_cast<std::size_t> (microphoneIndex)],
+            &micDepthLabels[static_cast<std::size_t> (microphoneIndex)],
+            &micDelayLabels[static_cast<std::size_t> (microphoneIndex)]
+        };
+        const std::array<juce::String, 4> captions {
+            labelPrefix + "Gain (dB)", labelPrefix + "Pan",
+            labelPrefix + "Depth (cm)", labelPrefix + "Delay (ms)"
+        };
+        const std::array<juce::String, 4> suffixes { "GainDb", "Pan", "DepthCm", "DelayMs" };
+        for (std::size_t control = 0; control < micSliders.size(); ++control)
+        {
+            addSlider (*micSliders[control], *micLabels[control], captions[control]);
+            const auto attachmentIndex = static_cast<std::size_t> (microphoneIndex) * 4U + control;
+            sliderAttachments[attachmentIndex] =
+                std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+                    processor.parameters, prefix + suffixes[control], *micSliders[control]);
+        }
+
+        auto& enabledButton = micEnabledButtons[static_cast<std::size_t> (microphoneIndex)];
+        enabledButton.setButtonText (microphoneIndex == 0 ? "Mic A ON" : "Mic B ON");
+        enabledButton.setClickingTogglesState (true);
+        addAndMakeVisible (enabledButton);
+        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, prefix + "Enabled", enabledButton);
+
+        auto& polarityButton = micPolarityButtons[static_cast<std::size_t> (microphoneIndex)];
+        polarityButton.setButtonText ("Polarity Ø");
+        polarityButton.setClickingTogglesState (true);
+        addAndMakeVisible (polarityButton);
+        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U + 1U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, prefix + "Polarity", polarityButton);
+
+        auto& depthButton = micDepthDelayButtons[static_cast<std::size_t> (microphoneIndex)];
+        depthButton.setButtonText ("Depth → Delay");
+        depthButton.setClickingTogglesState (true);
+        addAndMakeVisible (depthButton);
+        buttonAttachments[static_cast<std::size_t> (microphoneIndex) * 3U + 2U] =
+            std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+                processor.parameters, prefix + "UseDepthDelay", depthButton);
     }
 
-    addAndMakeVisible (enableMicButton);
+    const std::array<juce::Slider*, 2> globalSliders { &wetSlider, &outputSlider };
+    const std::array<juce::Label*, 2> globalLabels { &wetLabel, &outputLabel };
+    const std::array<juce::String, 2> globalCaptions { "IR blend · wet (%)", "Output level (dB)" };
+    const std::array<juce::String, 2> globalIds { "dryWet", "outputGainDb" };
+    for (std::size_t i = 0; i < globalSliders.size(); ++i)
+    {
+        addSlider (*globalSliders[i], *globalLabels[i], globalCaptions[i]);
+        sliderAttachments[8U + i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            processor.parameters, globalIds[i], *globalSliders[i]);
+    }
+
+    bypassButton.setClickingTogglesState (true);
     addAndMakeVisible (bypassButton);
-    buttonAttachments[0] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        processor.parameters, "micAEnabled", enableMicButton);
-    buttonAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+    buttonAttachments[6] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "bypass", bypassButton);
 
     for (int i = 0; i < slotCount; ++i)
@@ -116,8 +175,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     }
 
     setResizable (true, true);
-    setResizeLimits (900, 600, 1800, 1200);
-    setSize (1180, 760);
+    setResizeLimits (1040, 740, 2000, 1400);
+    setSize (1480, 920);
 
     // Restore files and their polar positions. Older states without angle metadata
     // receive stable default positions around the ring.
@@ -148,23 +207,38 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     rebuildImpulseSet();
     refreshSlotList();
 
-    const auto* initialX = audioProcessor.parameters.getRawParameterValue ("micAX");
-    const auto* initialY = audioProcessor.parameters.getRawParameterValue ("micAY");
-    lastMicX = initialX != nullptr ? initialX->load() : 50.0f;
-    lastMicY = initialY != nullptr ? initialY->load() : 50.0f;
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    {
+        const auto index = static_cast<std::size_t> (microphoneIndex);
+        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+        const auto* initialX = audioProcessor.parameters.getRawParameterValue (prefix + "X");
+        const auto* initialY = audioProcessor.parameters.getRawParameterValue (prefix + "Y");
+        lastMicX[index] = initialX != nullptr ? initialX->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
+        lastMicY[index] = initialY != nullptr ? initialY->load() : 50.0f;
+    }
     startTimerHz (30);
 }
 
 void CabMicIRAudioProcessorEditor::timerCallback()
 {
-    const auto* xParameter = audioProcessor.parameters.getRawParameterValue ("micAX");
-    const auto* yParameter = audioProcessor.parameters.getRawParameterValue ("micAY");
-    const auto x = xParameter != nullptr ? xParameter->load() : 50.0f;
-    const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
-    if (std::abs (x - lastMicX) > 0.001f || std::abs (y - lastMicY) > 0.001f)
+    bool positionChanged = false;
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
     {
-        lastMicX = x;
-        lastMicY = y;
+        const auto index = static_cast<std::size_t> (microphoneIndex);
+        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+        const auto* xParameter = audioProcessor.parameters.getRawParameterValue (prefix + "X");
+        const auto* yParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Y");
+        const auto x = xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
+        const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
+        if (std::abs (x - lastMicX[index]) > 0.001f || std::abs (y - lastMicY[index]) > 0.001f)
+        {
+            lastMicX[index] = x;
+            lastMicY[index] = y;
+            positionChanged = true;
+        }
+    }
+    if (positionChanged)
+    {
         cabinetView.repaint();
         applyPositionBlend();
     }
@@ -195,11 +269,11 @@ void CabMicIRAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     auto header = area.removeFromTop (48);
-    titleLabel.setBounds (header.removeFromLeft (155));
+    titleLabel.setBounds (header.removeFromLeft (210));
     statusLabel.setBounds (header);
 
-    auto footer = area.removeFromBottom (94);
-    auto rightPanel = area.removeFromRight (320).reduced (8, 2);
+    auto footer = area.removeFromBottom (166);
+    auto rightPanel = area.removeFromRight (326).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
     auto rightHeader = rightPanel.removeFromTop (36);
@@ -214,15 +288,36 @@ void CabMicIRAudioProcessorEditor::resized()
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
     }
 
-    auto line1 = footer.removeFromTop (42);
-    wetLabel.setBounds (line1.removeFromLeft (150));
-    wetSlider.setBounds (line1.removeFromLeft (std::max (150, line1.getWidth() - 235)));
-    outputLabel.setBounds (line1.removeFromLeft (115));
-    outputSlider.setBounds (line1);
+    const auto layoutMicRow = [this] (int microphoneIndex, juce::Rectangle<int> row)
+    {
+        const auto index = static_cast<std::size_t> (microphoneIndex);
+        row = row.reduced (0, 2);
+        micEnabledButtons[index].setBounds (row.removeFromLeft (88).reduced (1, 3));
 
-    auto line2 = footer.removeFromTop (34);
-    enableMicButton.setBounds (line2.removeFromLeft (132).reduced (1, 3));
-    bypassButton.setBounds (line2.removeFromLeft (102).reduced (1, 3));
+        const auto placeSlider = [&row] (juce::Label& label, juce::Slider& slider,
+                                         int labelWidth, int sliderWidth)
+        {
+            label.setBounds (row.removeFromLeft (labelWidth));
+            slider.setBounds (row.removeFromLeft (sliderWidth).reduced (2, 2));
+        };
+        placeSlider (micGainLabels[index], micGainSliders[index], 42, 125);
+        placeSlider (micPanLabels[index], micPanSliders[index], 34, 112);
+        placeSlider (micDepthLabels[index], micDepthSliders[index], 52, 132);
+        placeSlider (micDelayLabels[index], micDelaySliders[index], 48, 132);
+
+        micPolarityButtons[index].setBounds (row.removeFromLeft (92).reduced (2, 3));
+        micDepthDelayButtons[index].setBounds (row.removeFromLeft (120).reduced (2, 3));
+    };
+
+    layoutMicRow (0, footer.removeFromTop (48));
+    layoutMicRow (1, footer.removeFromTop (48));
+
+    auto globalRow = footer.removeFromTop (54).reduced (0, 2);
+    wetLabel.setBounds (globalRow.removeFromLeft (145));
+    wetSlider.setBounds (globalRow.removeFromLeft (330).reduced (2, 2));
+    outputLabel.setBounds (globalRow.removeFromLeft (112));
+    outputSlider.setBounds (globalRow.removeFromLeft (260).reduced (2, 2));
+    bypassButton.setBounds (globalRow.removeFromLeft (105).reduced (2, 3));
 }
 
 int CabMicIRAudioProcessorEditor::findFreeSlot() const
@@ -322,12 +417,6 @@ void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
             responseSlots.push_back (slotIndex);
         }
 
-    audioProcessor.setMicIRSlotIndices (0, responseSlots);
-    if (responses.empty())
-        audioProcessor.clearMicImpulseResponses (0);
-    else if (! audioProcessor.setMicImpulseResponses (0, responses))
-        statusLabel.setText ("Could not activate the selected IR set.", juce::dontSendNotification);
-
     std::vector<juce::String> paths;
     std::vector<float> angles;
     paths.reserve (slotCount);
@@ -337,8 +426,19 @@ void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
         paths.push_back (slotPaths[i].isNotEmpty() ? slotPaths[i] : juce::String (emptySlotPath));
         angles.push_back (slotAngles[i]);
     }
-    audioProcessor.setMicIRFilePaths (0, paths);
-    audioProcessor.setMicIRFileAngles (0, angles);
+
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    {
+        audioProcessor.setMicIRSlotIndices (microphoneIndex, responseSlots);
+        if (responses.empty())
+            audioProcessor.clearMicImpulseResponses (microphoneIndex);
+        else if (! audioProcessor.setMicImpulseResponses (microphoneIndex, responses))
+            statusLabel.setText ("Could not activate the selected IR set for Mic "
+                                 + juce::String (microphoneIndex == 0 ? "A" : "B") + ".",
+                                 juce::dontSendNotification);
+        audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
+        audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
+    }
     applyPositionBlend();
 }
 
@@ -353,8 +453,11 @@ void CabMicIRAudioProcessorEditor::storeSlotMetadata()
         paths.push_back (slotPaths[i].isNotEmpty() ? slotPaths[i] : juce::String (emptySlotPath));
         angles.push_back (slotAngles[i]);
     }
-    audioProcessor.setMicIRFilePaths (0, paths);
-    audioProcessor.setMicIRFileAngles (0, angles);
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+    {
+        audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
+        audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
+    }
 }
 
 void CabMicIRAudioProcessorEditor::applyPositionBlend()
@@ -369,58 +472,64 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
     if (compactIndex == 0)
     {
         for (int slot = 0; slot < slotCount; ++slot)
-            cabinetView.setSlotWeight (slot, 0.0f);
+            for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
+                cabinetView.setSlotWeight (slot, 0.0f, microphoneIndex);
         return;
     }
 
-    const auto* xParameter = audioProcessor.parameters.getRawParameterValue ("micAX");
-    const auto* yParameter = audioProcessor.parameters.getRawParameterValue ("micAY");
-    const auto micX = ((xParameter != nullptr ? xParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
-    const auto micY = ((yParameter != nullptr ? yParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
-
-    std::vector<float> weights (static_cast<std::size_t> (compactIndex), 0.0f);
-    std::vector<double> rawWeights (static_cast<std::size_t> (compactIndex), 0.0);
-    double sum = 0.0;
-    constexpr double softening = 0.0125; // Avoid singular weights while preserving a sharp local response.
-
-    for (int slot = 0; slot < slotCount; ++slot)
+    for (int microphoneIndex = 0; microphoneIndex < 2; ++microphoneIndex)
     {
-        const auto index = responseIndex[static_cast<std::size_t> (slot)];
-        if (index < 0)
+        const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+        const auto* xParameter = audioProcessor.parameters.getRawParameterValue (prefix + "X");
+        const auto* yParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Y");
+        const auto micX = ((xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f))
+                           / 50.0f - 1.0f) * 0.78f;
+        const auto micY = ((yParameter != nullptr ? yParameter->load() : 50.0f) / 50.0f - 1.0f) * 0.78f;
+
+        std::vector<float> weights (static_cast<std::size_t> (compactIndex), 0.0f);
+        std::vector<double> rawWeights (static_cast<std::size_t> (compactIndex), 0.0);
+        double sum = 0.0;
+        constexpr double softening = 0.0125;
+
+        for (int slot = 0; slot < slotCount; ++slot)
         {
-            cabinetView.setSlotWeight (slot, 0.0f);
-            continue;
+            const auto index = responseIndex[static_cast<std::size_t> (slot)];
+            if (index < 0)
+            {
+                cabinetView.setSlotWeight (slot, 0.0f, microphoneIndex);
+                continue;
+            }
+
+            const auto angle = static_cast<double> (slotAngles[static_cast<std::size_t> (slot)])
+                             * juce::MathConstants<double>::pi / 180.0;
+            const auto nodeX = 0.91 * std::cos (angle);
+            const auto nodeY = 0.91 * std::sin (angle);
+            const auto dx = static_cast<double> (micX) - nodeX;
+            const auto dy = static_cast<double> (micY) - nodeY;
+            const auto distanceSquared = dx * dx + dy * dy;
+            const auto raw = 1.0 / (distanceSquared + softening);
+            rawWeights[static_cast<std::size_t> (index)] = raw;
+            sum += raw;
         }
 
-        const auto angle = static_cast<double> (slotAngles[static_cast<std::size_t> (slot)])
-                         * juce::MathConstants<double>::pi / 180.0;
-        const auto nodeX = 0.91 * std::cos (angle);
-        const auto nodeY = 0.91 * std::sin (angle);
-        const auto dx = static_cast<double> (micX) - nodeX;
-        const auto dy = static_cast<double> (micY) - nodeY;
-        const auto distanceSquared = dx * dx + dy * dy;
-        const auto raw = 1.0 / (distanceSquared + softening);
-        rawWeights[static_cast<std::size_t> (index)] = raw;
-        sum += raw;
-    }
+        if (sum > 0.0 && std::isfinite (sum))
+        {
+            for (std::size_t i = 0; i < weights.size(); ++i)
+                weights[i] = static_cast<float> (rawWeights[i] / sum);
+        }
+        else
+        {
+            const auto equalWeight = 1.0f / static_cast<float> (weights.size());
+            std::fill (weights.begin(), weights.end(), equalWeight);
+        }
 
-    if (sum > 0.0 && std::isfinite (sum))
-    {
-        for (std::size_t i = 0; i < weights.size(); ++i)
-            weights[i] = static_cast<float> (rawWeights[i] / sum);
-    }
-    else
-    {
-        const auto equalWeight = 1.0f / static_cast<float> (weights.size());
-        std::fill (weights.begin(), weights.end(), equalWeight);
-    }
-
-    audioProcessor.setMicImpulseResponseWeights (0, weights);
-    for (int slot = 0; slot < slotCount; ++slot)
-    {
-        const auto index = responseIndex[static_cast<std::size_t> (slot)];
-        const auto weight = index >= 0 ? weights[static_cast<std::size_t> (index)] : 0.0f;
-        cabinetView.setSlotWeight (slot, weight);
+        audioProcessor.setMicImpulseResponseWeights (microphoneIndex, weights);
+        for (int slot = 0; slot < slotCount; ++slot)
+        {
+            const auto index = responseIndex[static_cast<std::size_t> (slot)];
+            const auto weight = index >= 0 ? weights[static_cast<std::size_t> (index)] : 0.0f;
+            cabinetView.setSlotWeight (slot, weight, microphoneIndex);
+        }
     }
 }
 
