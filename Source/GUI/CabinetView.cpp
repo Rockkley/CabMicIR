@@ -54,8 +54,8 @@ juce::Point<float> CabinetView::micPoint() const
     const auto* yParameter = parameters.getRawParameterValue ("micAY");
     const auto x = xParameter != nullptr ? xParameter->load() : 50.0f;
     const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
-    return { centre.x + (x - 50.0f) * 0.01f * radius,
-             centre.y + (y - 50.0f) * 0.01f * radius };
+    return { centre.x + (x - 50.0f) * 0.02f * radius,
+             centre.y + (y - 50.0f) * 0.02f * radius };
 }
 
 void CabinetView::paint (juce::Graphics& g)
