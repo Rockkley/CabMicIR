@@ -69,6 +69,10 @@ int main()
            "custom polar positions for IR points are preserved in host state");
 
     constexpr int blockSize = 512;
+    processor->setMicIRFileAngles (0, { 0.0f, 180.0f });
+    processor->setMicIRSlotIndices (0, { 0, 1 });
+    setParameter (*processor, "micAX", 100.0f);
+    setParameter (*processor, "micAY", 50.0f);
     processor->prepareToPlay (48000.0, blockSize);
 
     cabmicir::WeightedImpulseResponse mainIR;
@@ -90,8 +94,9 @@ int main()
            "two test impulse responses are accepted");
     processor->setMicImpulseResponseWeights (0, { 1.0f, 0.0f });
 
-    // Force a full engine rebuild at a different sample rate. The selected 100/0
-    // spatial blend must remain 100/0 instead of reverting to an equal 50/50 mix.
+    // Force a full engine rebuild at a different sample rate. The microphone is
+    // parked beside the east IR point; the audio-thread radial blend must keep that
+    // impulse dominant without relying on an open editor window.
     processor->releaseResources();
     processor->prepareToPlay (96000.0, blockSize);
     std::this_thread::sleep_for (std::chrono::milliseconds (350));
@@ -121,7 +126,7 @@ int main()
 
     check (allFinite, "convolution output contains only finite samples");
     check (lastBlockPeak > 0.07f,
-           "spatial blend remains 100/0 after a 48-to-96 kHz engine rebuild");
+           "audio-thread radial blend favours the nearest IR with editor closed after a 48-to-96 kHz rebuild");
 
     // Bypass must be sample-transparent after active convolution processing.
     setParameter (*processor, "bypass", 1.0f);
