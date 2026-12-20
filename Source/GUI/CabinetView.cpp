@@ -171,4 +171,3 @@ void CabinetView::updateDraggedPosition(juce::Point<float> point) {
         onPositionChanged_(draggedMic_, x, depth);
     repaint();
 }
-}
