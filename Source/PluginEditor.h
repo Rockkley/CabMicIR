@@ -42,6 +42,7 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 4> sliderAttachments;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 2> buttonAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> micModelAttachment;
 
     int selectedSlot = -1;
     int autoMicShape = 0;
