@@ -176,3 +176,8 @@ Each IR slot has independent **Solo** and **Mute** controls. Multiple Solo slots
 Hovering an occupied perimeter point displays its current distance-derived gain and delay for both microphones. **Randomize** gives all loaded points a randomized, non-overlapping distribution around the perimeter. **Evenly space** arranges only the loaded points at equal angular intervals. Both arrangements are saved with the project state.
 
 Per-IR processing occurs after each IR's convolution and before summation, so its delay and gain cannot inadvertently affect the other impulse responses. The existing per-microphone depth delay, level, pan and polarity controls remain independent.
+
+
+## Independent per-IR pan
+
+Every loaded IR slot has its own host-automatable pan control from full left (-1) through centre (0) to full right (+1). The setting is applied to that impulse's stereo convolution output before it is summed with the other impulses. It is independent of Mic A/Mic B pan, so each impulse can occupy its own stereo position within either microphone's spatial blend. The centre position preserves both channel levels; moving left or right smoothly attenuates the opposite channel. Per-slot pan values are stored in the DAW project state.

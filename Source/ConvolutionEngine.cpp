@@ -8,6 +8,8 @@ struct ConvolutionEngine::Slot {
     std::atomic<float> targetWeight { 0.0f };
     float currentWeight = 0.0f;
     FractionalDelay spatialDelay;
+    std::atomic<float> targetPan { 0.0f };
+    float currentPan = 0.0f;
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -25,13 +27,15 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
         slot->convolver.prepare (spec); slot->work.setSize (preparedChannels, preparedBlockSize);
         slot->spatialDelay.prepare (currentSampleRate, preparedChannels, 12.0, 20.0);
         slot->convolver.reset(); slot->spatialDelay.reset(); slot->currentWeight = 0.0f;
+        slot->targetPan.store (0.0f, std::memory_order_relaxed);
+        slot->currentPan = 0.0f;
         slot->targetWeight.store (0.0f, std::memory_order_relaxed);
     }
     currentWet = targetWet.load (std::memory_order_relaxed);
 }
 void ConvolutionEngine::reset() noexcept
 {
-    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; }
+    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); }
     wetAccumulator.clear(); dryCopy.clear();
 }
 bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
@@ -97,11 +101,23 @@ void ConvolutionEngine::setTargetWeights (
 }
 void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
 
-void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs) noexcept
+void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan) noexcept
 {
     if (index >= slots.size()) return;
     slots[index]->spatialDelay.setGain (gain);
     slots[index]->spatialDelay.setDelayMs (delayMs);
+    slots[index]->targetPan.store (juce::jlimit (-1.0f, 1.0f, std::isfinite (pan) ? pan : 0.0f),
+                                   std::memory_order_release);
+}
+
+std::array<float, 2> ConvolutionEngine::stereoBalanceGains (float pan) noexcept
+{
+    const auto position = juce::jlimit (-1.0f, 1.0f, std::isfinite (pan) ? pan : 0.0f);
+    const auto left = position > 0.0f
+        ? std::cos (position * juce::MathConstants<float>::halfPi) : 1.0f;
+    const auto right = position < 0.0f
+        ? std::cos (-position * juce::MathConstants<float>::halfPi) : 1.0f;
+    return { left, right };
 }
 void ConvolutionEngine::setDryWet (float wet) noexcept { targetWet.store (juce::jlimit (0.0f, 1.0f, wet), std::memory_order_release); }
 void ConvolutionEngine::setBypassed (bool shouldBypass) noexcept { bypassed.store (shouldBypass, std::memory_order_release); }
@@ -130,13 +146,23 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         auto* const* source = slot->work.getArrayOfReadPointers();
         auto* const* destination = wetAccumulator.getArrayOfWritePointers();
         auto weight = slot->currentWeight;
+        auto pan = slot->currentPan;
+        const auto panTarget = slot->targetPan.load (std::memory_order_acquire);
         for (int s = 0; s < samples; ++s) {
             weight += (target - weight) * static_cast<float> (smoothingCoefficient);
-            for (int ch = 0; ch < channels; ++ch) destination[ch][s] += source[ch][s] * weight;
+            pan += (panTarget - pan) * static_cast<float> (smoothingCoefficient);
+            const auto panGains = channels > 1 ? stereoBalanceGains (pan)
+                                               : std::array<float, 2> { 1.0f, 1.0f };
+            for (int ch = 0; ch < channels; ++ch)
+            {
+                const auto channelPan = ch == 0 ? panGains[0] : panGains[1];
+                destination[ch][s] += source[ch][s] * channelPan * weight;
+            }
         }
         if (std::abs (target - weight) < 1.0e-6f)
             weight = target;
         slot->currentWeight = weight;
+        slot->currentPan = std::abs (panTarget - pan) < 1.0e-5f ? panTarget : pan;
     }
     auto wet = currentWet;
     const auto wetTarget = targetWet.load (std::memory_order_acquire);

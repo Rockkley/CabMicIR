@@ -106,6 +106,7 @@ private:
     std::atomic<float>* distanceDelayEnabledParameter = nullptr;
     std::array<std::atomic<float>*, 8> irSlotSoloParameters {};
     std::array<std::atomic<float>*, 8> irSlotMuteParameters {};
+    std::array<std::atomic<float>*, 8> irSlotPanParameters {};
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;

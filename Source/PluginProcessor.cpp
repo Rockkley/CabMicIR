@@ -93,6 +93,9 @@ CabMicIRAudioProcessor::createParameterLayout()
             juce::ParameterID { prefix + "Solo", 1 }, "IR " + juce::String (slot + 1) + " Solo", false));
         layout.add (std::make_unique<juce::AudioParameterBool> (
             juce::ParameterID { prefix + "Mute", 1 }, "IR " + juce::String (slot + 1) + " Mute", false));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { prefix + "Pan", 1 }, "IR " + juce::String (slot + 1) + " Pan",
+            juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
     }
 
     juce::StringArray microphoneModels;
@@ -125,6 +128,7 @@ void CabMicIRAudioProcessor::cacheParameterPointers()
         const auto prefix = "irSlot" + juce::String (slot + 1);
         irSlotSoloParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Solo");
         irSlotMuteParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Mute");
+        irSlotPanParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Pan");
     }
 
     for (int i = 0; i < microphoneCount; ++i)
@@ -460,8 +464,10 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
                 ? 1.0 / (result.distance * result.distance + 0.0125) : 0.0;
             weights[responseIndex] = static_cast<float> (rawWeight);
             weightSum += rawWeight;
+            const auto irPan = readParameter (
+                irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f);
             convolutionEngines[index]->setTargetSlotMix (
-                responseIndex, result.gain, result.delayMs);
+                responseIndex, result.gain, result.delayMs, irPan);
         }
 
         if (weightSum > 0.0 && std::isfinite (weightSum))

@@ -212,6 +212,21 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotStateAttachments[index * 2U + 1U] =
             std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
                 processor.parameters, slotParameterPrefix + "Mute", slotMuteButtons[index]);
+
+        auto& panSlider = slotPanSliders[index];
+        panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 38, 18);
+        panSlider.setRange (-1.0, 1.0, 0.01);
+        panSlider.setDoubleClickReturnValue (true, 0.0);
+        panSlider.setColour (juce::Slider::trackColourId, accent);
+        panSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
+        panSlider.setColour (juce::Slider::textBoxTextColourId, foreground);
+        panSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff252b32));
+        panSlider.setTooltip ("IR " + juce::String (i + 1) + " pan: centre = 0, left = -1, right = +1");
+        addAndMakeVisible (panSlider);
+        slotPanAttachments[index] =
+            std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+                processor.parameters, slotParameterPrefix + "Pan", panSlider);
     }
 
     setResizable (true, true);
@@ -336,7 +351,8 @@ void CabMicIRAudioProcessorEditor::resized()
         clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (24).reduced (1, 0));
         mute.setBounds (row.removeFromRight (46).reduced (1, 0));
         solo.setBounds (row.removeFromRight (46).reduced (1, 0));
-        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (54).reduced (1, 0));
+        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (48).reduced (1, 0));
+        slotPanSliders[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (116).reduced (2, 1));
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
     }
 

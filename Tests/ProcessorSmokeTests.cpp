@@ -45,6 +45,8 @@ int main()
     setParameter (*processor, "distanceDelayEnabled", 1.0f);
     setParameter (*processor, "irSlot3Solo", 1.0f);
     setParameter (*processor, "irSlot5Mute", 1.0f);
+    setParameter (*processor, "irSlot2Pan", -0.75f);
+    setParameter (*processor, "irSlot7Pan", 0.60f);
     const std::vector<juce::String> storedPaths {
         "/tmp/cabmicir-missing-test.wav",
         "__CABMICIR_EMPTY_SLOT__",
@@ -71,6 +73,8 @@ int main()
     setParameter (*processor, "distanceDelayEnabled", 0.0f);
     setParameter (*processor, "irSlot3Solo", 0.0f);
     setParameter (*processor, "irSlot5Mute", 0.0f);
+    setParameter (*processor, "irSlot2Pan", 0.0f);
+    setParameter (*processor, "irSlot7Pan", 0.0f);
     processor->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
 
     check (std::abs (processor->parameters.getRawParameterValue ("micModel")->load() - 5.0f) < 0.01f,
@@ -81,8 +85,21 @@ int main()
     check (processor->parameters.getRawParameterValue ("irSlot3Solo")->load() >= 0.5f
            && processor->parameters.getRawParameterValue ("irSlot5Mute")->load() >= 0.5f,
            "per-IR Solo and Mute states are restored from host state");
+    check (std::abs (processor->parameters.getRawParameterValue ("irSlot2Pan")->load() + 0.75f) < 0.01f
+           && std::abs (processor->parameters.getRawParameterValue ("irSlot7Pan")->load() - 0.60f) < 0.01f,
+           "independent per-IR pan positions are restored from host state");
+    const auto centrePan = cabmicir::ConvolutionEngine::stereoBalanceGains (0.0f);
+    const auto hardLeft = cabmicir::ConvolutionEngine::stereoBalanceGains (-1.0f);
+    const auto hardRight = cabmicir::ConvolutionEngine::stereoBalanceGains (1.0f);
+    check (std::abs (centrePan[0] - 1.0f) < 1.0e-6f && std::abs (centrePan[1] - 1.0f) < 1.0e-6f,
+           "per-IR pan centre preserves both channel levels");
+    check (std::abs (hardLeft[0] - 1.0f) < 1.0e-6f && std::abs (hardLeft[1]) < 1.0e-6f
+           && std::abs (hardRight[0]) < 1.0e-6f && std::abs (hardRight[1] - 1.0f) < 1.0e-6f,
+           "per-IR pan reaches independent hard-left and hard-right positions");
     setParameter (*processor, "irSlot3Solo", 0.0f);
     setParameter (*processor, "irSlot5Mute", 0.0f);
+    setParameter (*processor, "irSlot2Pan", 0.0f);
+    setParameter (*processor, "irSlot7Pan", 0.0f);
     setParameter (*processor, "distanceGainEnabled", 1.0f);
     setParameter (*processor, "distanceDelayEnabled", 1.0f);
     check (processor->getMicIRFilePaths (0) == storedPaths

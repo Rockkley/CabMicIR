@@ -49,6 +49,8 @@ private:
     std::array<juce::TextButton, slotCount> clearButtons;
     std::array<juce::TextButton, slotCount> slotSoloButtons;
     std::array<juce::TextButton, slotCount> slotMuteButtons;
+    std::array<juce::Slider, slotCount> slotPanSliders;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, slotCount> slotPanAttachments;
     std::array<std::unique_ptr<cabmicir::WeightedImpulseResponse>, slotCount> slotResponses;
     std::array<juce::String, slotCount> slotNames {};
     std::array<juce::String, slotCount> slotPaths {};
