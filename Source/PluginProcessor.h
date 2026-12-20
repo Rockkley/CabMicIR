@@ -52,7 +52,7 @@ public:
     /** Clear one mic's IR set from a control/message thread. */
     void clearMicImpulseResponses (int microphoneIndex) noexcept;
     bool hasMicImpulseResponses (int microphoneIndex) const noexcept;
-    void setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights) noexcept;
+    void setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights);
     void setMicIRFilePaths (int microphoneIndex, const std::vector<juce::String>& paths);
     std::vector<juce::String> getMicIRFilePaths (int microphoneIndex) const;
 
