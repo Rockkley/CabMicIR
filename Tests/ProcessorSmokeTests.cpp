@@ -33,6 +33,8 @@ int main()
 
     check (CabMicIRAudioProcessor::microphoneCount == 1,
            "processor has exactly one microphone path");
+    check (processor->parameters.getParameter ("micBEnabled") == nullptr,
+           "second microphone parameters are not exposed");
     setParameter (*processor, "distanceGainEnabled", 0.0f);
     setParameter (*processor, "distanceDelayEnabled", 1.0f);
     setParameter (*processor, "irSlot3Solo", 1.0f);
