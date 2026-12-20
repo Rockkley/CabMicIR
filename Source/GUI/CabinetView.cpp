@@ -198,6 +198,7 @@ void CabinetView::updateMicFromPoint (juce::Point<float> point)
     const auto y = juce::jlimit (0.0f, 100.0f, 50.0f + (delta.y / maxRadius) * 50.0f);
     setParameter ("micAX", x);
     setParameter ("micAY", y);
+    if (onMicMoved) onMicMoved();
     repaint();
 }
 
