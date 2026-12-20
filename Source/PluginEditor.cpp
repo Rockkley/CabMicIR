@@ -48,6 +48,121 @@ public:
     }
 };
 
+
+class IconButtonLookAndFeel final : public juce::LookAndFeel_V4
+{
+public:
+    void drawButtonBackground (juce::Graphics& g, juce::Button& button,
+                               const juce::Colour&, bool highlighted, bool down) override
+    {
+        auto bounds = button.getLocalBounds().toFloat().reduced (1.5f);
+        auto fill = button.getToggleState() ? juce::Colour (0xff8a6738)
+                                           : juce::Colour (0xff29333d);
+        if (button.getComponentID() == "delete") fill = juce::Colour (0xff493039);
+        if (down) fill = fill.brighter (0.18f);
+        else if (highlighted) fill = fill.brighter (0.10f);
+        g.setColour (fill);
+        g.fillRoundedRectangle (bounds, 6.0f);
+        g.setColour (button.isEnabled() ? juce::Colour (0xff53616e) : juce::Colour (0xff343b42));
+        g.drawRoundedRectangle (bounds, 6.0f, 1.0f);
+    }
+
+    void drawButtonText (juce::Graphics& g, juce::TextButton& button,
+                         bool, bool) override
+    {
+        const auto id = button.getComponentID();
+        const auto active = button.getToggleState();
+        const auto colour = button.isEnabled()
+            ? (active ? juce::Colour (0xffffd49b) : juce::Colour (0xffd8e0e7))
+            : juce::Colour (0xff68737d);
+        g.setColour (colour);
+        auto b = button.getLocalBounds().toFloat().reduced (5.0f);
+
+        if (id == "randomize" || id == "evenly")
+        {
+            auto iconArea = b.removeFromTop (b.getHeight() * 0.62f);
+            const auto cx = iconArea.getCentreX();
+            const auto cy = iconArea.getCentreY();
+            if (id == "randomize")
+            {
+                for (const auto p : { juce::Point<float>{-8,-4}, {-1,5}, {7,-6}, {8,6}, {-7,7} })
+                    g.fillEllipse (cx + p.x - 2.0f, cy + p.y - 2.0f, 4.0f, 4.0f);
+            }
+            else
+            {
+                for (int i = -2; i <= 2; ++i)
+                    g.fillRoundedRectangle (cx + static_cast<float>(i) * 5.0f - 1.2f,
+                                            cy - 7.0f, 2.4f, 14.0f, 1.0f);
+            }
+            g.setFont (juce::Font (10.0f, juce::Font::bold));
+            g.drawFittedText (id == "randomize" ? "Randomize" : "Evenly Space",
+                              b.toNearestInt(), juce::Justification::centred, 1);
+            return;
+        }
+
+        const auto cx = b.getCentreX();
+        const auto cy = b.getCentreY();
+        const auto stroke = 2.0f;
+        if (id == "phase")
+        {
+            g.drawEllipse (cx - 7, cy - 7, 14, 14, stroke);
+            g.drawLine (cx - 5, cy + 5, cx + 5, cy - 5, stroke);
+        }
+        else if (id == "solo")
+        {
+            g.drawEllipse (cx - 7, cy - 7, 14, 14, stroke);
+            g.fillEllipse (cx - 2.5f, cy - 2.5f, 5, 5);
+        }
+        else if (id == "mute")
+        {
+            juce::Path speaker;
+            speaker.startNewSubPath (cx - 8, cy - 3);
+            speaker.lineTo (cx - 4, cy - 3);
+            speaker.lineTo (cx + 1, cy - 7);
+            speaker.lineTo (cx + 1, cy + 7);
+            speaker.lineTo (cx - 4, cy + 3);
+            speaker.lineTo (cx - 8, cy + 3);
+            speaker.closeSubPath();
+            g.fillPath (speaker);
+            g.drawLine (cx + 4, cy - 5, cx + 9, cy + 5, stroke);
+            g.drawLine (cx + 9, cy - 5, cx + 4, cy + 5, stroke);
+        }
+        else if (id == "delete")
+        {
+            g.drawRoundedRectangle (cx - 6, cy - 4, 12, 11, 1.5f, stroke);
+            g.drawLine (cx - 8, cy - 7, cx + 8, cy - 7, stroke);
+            g.drawLine (cx - 3, cy - 9, cx + 3, cy - 9, stroke);
+            g.drawLine (cx - 2, cy - 1, cx - 2, cy + 5, 1.2f);
+            g.drawLine (cx + 2, cy - 1, cx + 2, cy + 5, 1.2f);
+        }
+        else if (id == "replace")
+        {
+            juce::Path arc;
+            arc.addCentredArc (cx, cy, 7, 7, 0, -2.5f, 1.2f, true);
+            g.strokePath (arc, juce::PathStrokeType (stroke));
+            g.drawLine (cx + 5, cy - 6, cx + 9, cy - 6, stroke);
+            g.drawLine (cx + 9, cy - 6, cx + 8, cy - 2, stroke);
+        }
+        else if (id == "distanceGain")
+        {
+            g.drawLine (cx - 8, cy - 5, cx + 8, cy - 5, stroke);
+            g.drawLine (cx - 8, cy, cx + 8, cy, stroke);
+            g.drawLine (cx - 8, cy + 5, cx + 8, cy + 5, stroke);
+            g.fillEllipse (cx - 5, cy - 8, 6, 6);
+            g.fillEllipse (cx + 2, cy - 3, 6, 6);
+            g.fillEllipse (cx - 1, cy + 2, 6, 6);
+        }
+        else if (id == "distanceDelay")
+        {
+            g.drawEllipse (cx - 8, cy - 8, 16, 16, stroke);
+            g.drawLine (cx, cy, cx, cy - 5, stroke);
+            g.drawLine (cx, cy, cx + 5, cy + 2, stroke);
+        }
+    }
+};
+
+IconButtonLookAndFeel iconButtonLookAndFeel;
+
 CenteredPanLookAndFeel centeredPanLookAndFeel;
 
 float defaultAngleForSlot (int slot)
@@ -99,10 +214,16 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addAndMakeVisible (slotHeading);
 
     addAndMakeVisible (addIRButton);
+    addIRButton.setButtonText ("Add IR");
+    addIRButton.setComponentID ("addIR");
     addIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff3b4652));
     addIRButton.setColour (juce::TextButton::textColourOffId, accent);
     addIRButton.onClick = [this] { chooseIRForNextSlot(); };
 
+    randomizeIRButton.setComponentID ("randomize");
+    randomizeIRButton.setLookAndFeel (&iconButtonLookAndFeel);
+    evenlySpaceIRButton.setComponentID ("evenly");
+    evenlySpaceIRButton.setLookAndFeel (&iconButtonLookAndFeel);
     randomizeIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     randomizeIRButton.setColour (juce::TextButton::textColourOffId, foreground);
     evenlySpaceIRButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
@@ -126,6 +247,14 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             processor.parameters, globalIds[i], *globalSliders[i]);
     }
 
+    distanceGainButton.setButtonText ({});
+    distanceGainButton.setComponentID ("distanceGain");
+    distanceGainButton.setLookAndFeel (&iconButtonLookAndFeel);
+    distanceGainButton.setTooltip ("Distance controls gain (toggle on/off)");
+    distanceDelayButton.setButtonText ({});
+    distanceDelayButton.setComponentID ("distanceDelay");
+    distanceDelayButton.setLookAndFeel (&iconButtonLookAndFeel);
+    distanceDelayButton.setTooltip ("Distance controls delay (toggle on/off)");
     distanceGainButton.setClickingTogglesState (true);
     distanceGainButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     distanceGainButton.setColour (juce::TextButton::textColourOffId, foreground);
@@ -153,14 +282,18 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotLabels[index].setFont (juce::Font (11.0f));
         addAndMakeVisible (slotLabels[index]);
 
-        loadButtons[index].setButtonText ("⟳");
+        loadButtons[index].setButtonText ({});
+        loadButtons[index].setComponentID ("replace");
+        loadButtons[index].setLookAndFeel (&iconButtonLookAndFeel);
         loadButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         loadButtons[index].setColour (juce::TextButton::textColourOffId, foreground);
         loadButtons[index].setTooltip ("Replace / load impulse response");
         loadButtons[index].onClick = [this, i] { chooseIRForSlot (i); };
         addAndMakeVisible (loadButtons[index]);
 
-        clearButtons[index].setButtonText ("×");
+        clearButtons[index].setButtonText ({});
+        clearButtons[index].setComponentID ("delete");
+        clearButtons[index].setLookAndFeel (&iconButtonLookAndFeel);
         clearButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         clearButtons[index].setColour (juce::TextButton::textColourOffId, muted);
         clearButtons[index].setTooltip ("Remove this impulse response");
@@ -186,13 +319,17 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         };
         addAndMakeVisible (clearButtons[index]);
 
-        slotSoloButtons[index].setButtonText ("◉");
+        slotSoloButtons[index].setButtonText ({});
+        slotSoloButtons[index].setComponentID ("solo");
+        slotSoloButtons[index].setLookAndFeel (&iconButtonLookAndFeel);
         slotSoloButtons[index].setClickingTogglesState (true);
         slotSoloButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotSoloButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff806326));
         slotSoloButtons[index].setTooltip ("Solo this impulse response (S)");
         addAndMakeVisible (slotSoloButtons[index]);
-        slotMuteButtons[index].setButtonText ("◖̸");
+        slotMuteButtons[index].setButtonText ({});
+        slotMuteButtons[index].setComponentID ("mute");
+        slotMuteButtons[index].setLookAndFeel (&iconButtonLookAndFeel);
         slotMuteButtons[index].setClickingTogglesState (true);
         slotMuteButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotMuteButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff843b3b));
@@ -207,7 +344,9 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
                 processor.parameters, slotParameterPrefix + "Mute", slotMuteButtons[index]);
 
-        slotPhaseButtons[index].setButtonText ("Ø");
+        slotPhaseButtons[index].setButtonText ({});
+        slotPhaseButtons[index].setComponentID ("phase");
+        slotPhaseButtons[index].setLookAndFeel (&iconButtonLookAndFeel);
         slotPhaseButtons[index].setClickingTogglesState (true);
         slotPhaseButtons[index].setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
         slotPhaseButtons[index].setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
@@ -220,7 +359,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         auto& panSlider = slotPanSliders[index];
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
         panSlider.setLookAndFeel (&centeredPanLookAndFeel);
-        panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
+        panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 22);
         panSlider.textFromValueFunction = [] (double value)
         {
             if (std::abs (value) < 0.005) return juce::String ("C");
@@ -355,11 +494,11 @@ void CabMicIRAudioProcessorEditor::resized()
     auto rightHeader = rightPanel.removeFromTop (34);
     slotHeading.setBounds (rightHeader);
 
-    auto distributionRow = rightPanel.removeFromTop (38).reduced (1, 3);
+    auto distributionRow = rightPanel.removeFromTop (58).reduced (1, 3);
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
     evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
 
-    auto distanceModeRow = rightPanel.removeFromTop (40).reduced (1, 3);
+    auto distanceModeRow = rightPanel.removeFromTop (42).reduced (1, 3);
     distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
     distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
@@ -630,12 +769,13 @@ void CabMicIRAudioProcessorEditor::refreshSlotList()
         slotLabels[index].setText (juce::String (i + 1) + "  ·  " + name, juce::dontSendNotification);
         cabinetView.setSlotName (i, loaded ? name : "Empty");
         cabinetView.setSlotAngle (i, slotAngles[index]);
-        loadButtons[index].setButtonText ("⟳");
+        loadButtons[index].setButtonText ({});
         clearButtons[index].setEnabled (loaded || missing);
         slotSoloButtons[index].setEnabled (loaded);
         slotMuteButtons[index].setEnabled (loaded);
     }
     addIRButton.setEnabled (findFreeSlot() >= 0);
-    addIRButton.setButtonText ("＋  Add IR");
+    addIRButton.setAlpha (addIRButton.isEnabled() ? 1.0f : 0.45f);
+    addIRButton.setButtonText ("Add IR");
     applyPositionBlend();
 }
