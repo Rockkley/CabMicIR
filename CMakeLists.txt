@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.4.0 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.5.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
