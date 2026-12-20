@@ -362,8 +362,9 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 54, 22);
         panSlider.textFromValueFunction = [] (double value)
         {
-            if (std::abs (value) < 0.005) return juce::String ("C");
-            return juce::String (juce::roundToInt (std::abs (value) * 100.0)) + (value < 0.0 ? "L" : "R");
+            if (std::abs (value) < 0.0005) return juce::String ("C");
+            const auto amount = juce::jmax (1, juce::roundToInt (std::abs (value) * 100.0));
+            return juce::String (amount) + (value < 0.0 ? "L" : "R");
         };
         panSlider.valueFromTextFunction = [] (const juce::String& text)
         {
