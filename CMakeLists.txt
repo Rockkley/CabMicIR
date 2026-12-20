@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.2.0 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.3.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -43,11 +43,11 @@ if(CABMICIR_BUILD_PLUGIN)
 
     juce_add_plugin(CabMicIR
         COMPANY_NAME                "CabMicIR"
-        BUNDLE_ID                   "org.cabmicir.radial.plugin"
+        BUNDLE_ID                   "org.cabmicir.solo.plugin"
         PLUGIN_MANUFACTURER_CODE    CmIr
-        PLUGIN_CODE                 CbRd
-        PRODUCT_NAME                "CabMicIR Radial"
-        DESCRIPTION                 "Position-aware guitar cabinet impulse response convolution"
+        PLUGIN_CODE                 CbSl
+        PRODUCT_NAME                "CabMicIR Solo"
+        DESCRIPTION                 "Single-microphone spatial guitar cabinet impulse response convolution"
         FORMATS                     ${CABMICIR_FORMATS}
         IS_SYNTH                    FALSE
         NEEDS_MIDI_INPUT            FALSE
