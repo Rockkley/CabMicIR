@@ -10,6 +10,46 @@ const juce::Colour foreground (0xffe7ebf0);
 const juce::Colour muted (0xffaab3bd);
 const juce::Colour accent (0xffffbd68);
 
+class CenteredPanLookAndFeel final : public juce::LookAndFeel_V4
+{
+public:
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
+                           float sliderPos, float, float,
+                           const juce::Slider::SliderStyle style, juce::Slider& slider) override
+    {
+        if (style != juce::Slider::LinearHorizontal)
+        {
+            juce::LookAndFeel_V4::drawLinearSlider (g, x, y, width, height,
+                                                    sliderPos, 0.0f, 0.0f, style, slider);
+            return;
+        }
+
+        const auto cy = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
+        const auto left = static_cast<float> (x) + 5.0f;
+        const auto right = static_cast<float> (x + width) - 5.0f;
+        const auto centre = (left + right) * 0.5f;
+        const auto pos = juce::jlimit (left, right, sliderPos);
+
+        g.setColour (juce::Colour (0xff26313a));
+        g.fillRoundedRectangle (left, cy - 2.0f, right - left, 4.0f, 2.0f);
+        g.setColour (juce::Colour (0xff65717d));
+        g.drawLine (centre, cy - 6.0f, centre, cy + 6.0f, 1.0f);
+
+        g.setColour (juce::Colour (0xffffbd68));
+        if (pos < centre)
+            g.fillRoundedRectangle (pos, cy - 2.0f, centre - pos, 4.0f, 2.0f);
+        else
+            g.fillRoundedRectangle (centre, cy - 2.0f, pos - centre, 4.0f, 2.0f);
+
+        g.setColour (slider.isEnabled() ? juce::Colour (0xffffd49b) : juce::Colour (0xff69737c));
+        g.fillEllipse (pos - 5.0f, cy - 5.0f, 10.0f, 10.0f);
+        g.setColour (juce::Colour (0xff171b20));
+        g.drawEllipse (pos - 5.0f, cy - 5.0f, 10.0f, 10.0f, 1.0f);
+    }
+};
+
+CenteredPanLookAndFeel centeredPanLookAndFeel;
+
 float defaultAngleForSlot (int slot)
 {
     return -90.0f + 45.0f * static_cast<float> (slot);
@@ -179,6 +219,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 
         auto& panSlider = slotPanSliders[index];
         panSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        panSlider.setLookAndFeel (&centeredPanLookAndFeel);
         panSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 20);
         panSlider.textFromValueFunction = [] (double value)
         {
