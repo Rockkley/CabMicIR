@@ -2,7 +2,7 @@
 
 CabMicIR is an open-source JUCE audio plugin project for position-aware guitar cabinet impulse-response convolution. The intended product is one plugin that ships as VST3 and Standalone on Windows, macOS, and Linux, plus AU on macOS.
 
-> **Current status:** Steps 1–7 are implemented in source. The project includes the dual-microphone processor, convolution and delay engines, draggable cabinet UI, automatic position-based IR interpolation, manual blend controls, and WAV-path state persistence. The JUCE-independent CMake test target passes under GCC and Clang with AddressSanitizer and UndefinedBehaviorSanitizer. The full JUCE plugin build and host-level audio validation are still pending; this environment cannot fetch JUCE from GitHub.
+> **Current status:** The active editor uses a circular speaker/IR field with up to eight WAV impulse responses placed at arbitrary angles on the circumference. The microphone marker is freely movable inside the circle; a distance-based normalized blend is recalculated as it moves. IR file paths, per-slot angular positions, and the mic's X/Y position are stored in the DAW project state. The plugin also retains its convolution, delay, gain, pan, polarity, and host-automation infrastructure.
 
 ## Architecture
 
@@ -137,9 +137,7 @@ CabMicIR is licensed under the GNU Affero General Public License v3.0 only; see 
 
 ## Step 5 — cabinet view and IR assignment UI
 
-The editor includes a top-down four-speaker cabinet sketch with draggable Mic A and Mic B markers. Dragging a marker updates the host-automatable X/Y parameters and recalculates blend weights when the loaded IR filenames contain compatible microphone and coordinate metadata. The editor exposes mic enable, gain, pan, depth, manual delay, depth-derived delay, polarity, global dry/wet, output gain, and bypass controls through APVTS attachments.
-
-WAV IRs can be loaded independently into either microphone (up to eight per mic). The loader decodes mono/stereo WAV data off the audio thread and assigns a normalized blend. The IR list displays parsed filename metadata when the filename matches the configured naming convention. Each row has a blend-weight override slider; changing it updates atomic target weights without rebuilding the convolution engines. Automatic position interpolation uses exact-coordinate matching, bilinear interpolation for complete four-corner cells, and IDW fallback for sparse maps. Clearing a mic removes its assigned IR set.
+The current editor presents one circular speaker field. Up to eight WAV impulse responses can be loaded into independent slots; each occupied IR appears as a draggable anchor on the circumference and can be moved to any angle. The microphone marker moves freely inside the circle and updates the host-automatable Mic A X/Y parameters. IR blend weights are recalculated from the two-dimensional distance between the mic position and each anchor, normalized to sum to one, and smoothed by the convolution engine. The IR list supports adding, replacing, and clearing individual files.
 
 To keep convolution replacement safe, the audio callback uses a non-blocking lock around the shared convolution engines. If an IR set is being replaced, that short processing chunk passes through rather than waiting on the message thread. This avoids blocking the real-time thread, at the cost of a brief transparent pass-through during a load or weight update.
 
