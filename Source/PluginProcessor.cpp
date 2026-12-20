@@ -464,8 +464,11 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
                 ? 1.0 / (result.distance * result.distance + 0.0125) : 0.0;
             weights[responseIndex] = static_cast<float> (rawWeight);
             weightSum += rawWeight;
-            const auto irPan = readParameter (
-                irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f);
+            const auto slot = responseIndex < slotIndices.size()
+                ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
+            const auto irPan = slot >= 0 && slot < 8
+                ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
+                : 0.0f;
             convolutionEngines[index]->setTargetSlotMix (
                 responseIndex, result.gain, result.delayMs, irPan);
         }
