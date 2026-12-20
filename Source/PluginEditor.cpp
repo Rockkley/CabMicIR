@@ -19,7 +19,7 @@ float defaultAngleForSlot (int slot)
 CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcessor& processor)
     : juce::AudioProcessorEditor (&processor), audioProcessor (processor), cabinetView (processor.parameters)
 {
-    titleLabel.setText ("CabMicIR Radial", juce::dontSendNotification);
+    titleLabel.setText ("CabMicIR Solo", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (25.0f, juce::Font::bold));
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
@@ -320,6 +320,11 @@ void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label&
     addAndMakeVisible (label);
 
     slider.setSliderStyle (juce::Slider::LinearHorizontal);
+    slider.setMouseDragSensitivity (180);
+    slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff222a32));
+    slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffbd8c4e));
+    slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
+    slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff39434d));
     slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
     slider.setColour (juce::Slider::trackColourId, accent);
     slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
