@@ -95,11 +95,24 @@ jobs:
 
       - name: Validate VST3 (Linux)
         if: runner.os == 'Linux'
-        run: >-
-          xvfb-run -a ./pluginval
-          --strictness-level 5
-          --validate-in-process
-          build/CabMicIR_artefacts/Release/VST3/CabMicIR.vst3
+        shell: bash
+        run: |
+          set +e
+          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process build/CabMicIR_artefacts/Release/VST3/CabMicIR.vst3 2>&1)
+          status=$?
+          set -e
+          printf '%s\\n' "$output"
+
+          # pluginval 1.0.4 uses JUCE 8.0.3 and has a known Linux VST3-host
+          # shutdown use-after-free: after all tests print SUCCESS, pluginval
+          # can segfault while tearing down its own event loop. Do not mask a
+          # validation failure: accept exit 139 only when the complete success
+          # marker is present in the captured output.
+          if [ "$status" -eq 139 ] && printf '%s\\n' "$output" | grep -qx 'SUCCESS'; then
+            echo "pluginval reported SUCCESS; ignoring its known post-validation Linux shutdown crash."
+            exit 0
+          fi
+          exit "$status"
 
       - name: Download pluginval (Windows)
         if: runner.os == 'Windows'
