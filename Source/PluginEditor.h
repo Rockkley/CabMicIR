@@ -34,9 +34,12 @@ private:
     cabmicir::CabinetView cabinetView;
 
     juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel;
-    juce::TextButton addIRButton { "Add IR" };
-    juce::TextButton enableMicButton { "Mic enabled" }, bypassButton { "Bypass" };
+    juce::TextButton addIRButton { "Add IR" }, bypassButton { "Bypass" };
     juce::Slider wetSlider, outputSlider;
+
+    std::array<juce::Label, 2> micGainLabels, micPanLabels, micDepthLabels, micDelayLabels;
+    std::array<juce::Slider, 2> micGainSliders, micPanSliders, micDepthSliders, micDelaySliders;
+    std::array<juce::TextButton, 2> micEnabledButtons, micPolarityButtons, micDepthDelayButtons;
 
     std::array<juce::Label, slotCount> slotLabels;
     std::array<juce::TextButton, slotCount> loadButtons;
@@ -45,13 +48,13 @@ private:
     std::array<juce::String, slotCount> slotNames {};
     std::array<juce::String, slotCount> slotPaths {};
     std::array<float, slotCount> slotAngles {};
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 2> sliderAttachments;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 2> buttonAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> sliderAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 7> buttonAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     int selectedSlot = -1;
-    float lastMicX = 50.0f;
-    float lastMicY = 50.0f;
+    std::array<float, 2> lastMicX { 50.0f, 72.0f };
+    std::array<float, 2> lastMicY { 50.0f, 50.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CabMicIRAudioProcessorEditor)
 };
