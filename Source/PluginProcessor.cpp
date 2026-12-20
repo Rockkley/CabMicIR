@@ -67,13 +67,13 @@ bool CabMicIRAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
 
 void CabMicIRAudioProcessor::prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) {
     currentSampleRate_ = sampleRate > 0.0 ? sampleRate : 44100.0;
-    const int blockSize = juce::jmax(1, maximumExpectedSamplesPerBlock);
-    dryBuffer_.setSize(2, blockSize, false, false, true);
+    const int maximumBlockSamples = juce::jmax(1, maximumExpectedSamplesPerBlock);
+    dryBuffer_.setSize(2, maximumBlockSamples, false, false, true);
     micABuffer_.setSize(2, blockSize, false, false, true);
     micBBuffer_.setSize(2, blockSize, false, false, true);
 
     for (int i = 0; i < 2; ++i) {
-        convolution_[static_cast<std::size_t>(i)].prepare(currentSampleRate_, blockSize);
+        convolution_[static_cast<std::size_t>(i)].prepare(currentSampleRate_, maximumBlockSamples);
         delays_[static_cast<std::size_t>(i)].prepare(currentSampleRate_, 50.0f);
     }
 
@@ -269,8 +269,7 @@ void CabMicIRAudioProcessor::getStateInformation(juce::MemoryBlock& destinationD
     auto state = parameters.copyState();
     {
         const juce::ScopedLock lock(irLock_);
-        state.setProperty("micAPaths", irPaths_[0].joinIntoString("
-"), nullptr);
+        state.setProperty("micAPaths", irPaths_[0].joinIntoString(juce::String::charToString('\n')), nullptr);
         state.setProperty("micBPaths", irPaths_[1].joinIntoString("
 "), nullptr);
     }
