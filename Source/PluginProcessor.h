@@ -14,7 +14,7 @@
 class CabMicIRAudioProcessor final : public juce::AudioProcessor
 {
 public:
-    static constexpr int microphoneCount = 2;
+    static constexpr int microphoneCount = 1;
 
     CabMicIRAudioProcessor();
     ~CabMicIRAudioProcessor() override = default;
@@ -107,6 +107,7 @@ private:
     std::array<std::atomic<float>*, 8> irSlotSoloParameters {};
     std::array<std::atomic<float>*, 8> irSlotMuteParameters {};
     std::array<std::atomic<float>*, 8> irSlotPanParameters {};
+    std::array<std::atomic<float>*, 8> irSlotPhaseParameters {};
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
