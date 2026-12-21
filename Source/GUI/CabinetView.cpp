@@ -196,8 +196,11 @@ void CabinetView::paint (juce::Graphics& g)
             const auto labelText = slotNames[index].fromLastOccurrenceOf ("/", false, false);
             const auto width = juce::jlimit (76.0f, 154.0f,
                 g.getCurrentFont().getStringWidthFloat (labelText) + 18.0f);
-            auto x = outward.x >= 0.0f ? point.x + 13.0f : point.x - width - 13.0f;
-            auto y = point.y - 10.0f + outward.y * 7.0f;
+            const auto radialHalfExtent = std::abs (outward.x) * width * 0.5f
+                + std::abs (outward.y) * 10.0f;
+            const auto labelCentre = point + outward * (radialHalfExtent + 7.0f);
+            auto x = labelCentre.x - width * 0.5f;
+            auto y = labelCentre.y - 10.0f;
             x = juce::jlimit (3.0f, std::max (3.0f, static_cast<float> (getWidth()) - width - 3.0f), x);
             y = juce::jlimit (27.0f, std::max (27.0f, static_cast<float> (getHeight()) - 28.0f), y);
             const juce::Rectangle<float> labelBounds (x, y, width, 20.0f);
