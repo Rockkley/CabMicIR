@@ -38,6 +38,7 @@ private:
     juce::TextButton addIRButton { "＋  Add IR" };
     juce::TextButton randomizeIRButton { "Randomize" }, evenlySpaceIRButton { "Evenly space" };
     juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
+    juce::TextButton namesButton { "Names" }, levelsButton { "Levels" };
     juce::Slider wetSlider, outputSlider;
 
 
