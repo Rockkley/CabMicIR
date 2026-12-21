@@ -356,11 +356,12 @@ void CabinetView::setSlotAngle (int slot, float angleDegrees)
     repaint();
 }
 
-void CabinetView::setSlotState (int slot, bool solo, bool mute)
+void CabinetView::setSlotState (int slot, bool solo, bool mute, bool phaseInverted)
 {
     if (slot < 0 || slot >= 8) return;
     slotSolo[static_cast<std::size_t> (slot)] = solo;
     slotMute[static_cast<std::size_t> (slot)] = mute;
+    slotPhaseInverted[static_cast<std::size_t> (slot)] = phaseInverted;
     repaint();
 }
 
@@ -383,13 +384,30 @@ void CabinetView::setSelectedSlot (int slot)
 void CabinetView::setNamesVisible (bool visible)
 {
     namesVisible = visible;
+    namesTargetOpacity = visible ? 1.0f : 0.0f;
     repaint();
 }
 
 void CabinetView::setLevelsVisible (bool visible)
 {
     levelsVisible = visible;
+    levelsTargetOpacity = visible ? 1.0f : 0.0f;
     repaint();
+}
+
+void CabinetView::advanceViewModeAnimations()
+{
+    const auto approach = [] (float value, float target)
+    {
+        return value + (target - value) * 0.22f;
+    };
+    namesOpacity = approach (namesOpacity, namesTargetOpacity);
+    levelsOpacity = approach (levelsOpacity, levelsTargetOpacity);
+    if (std::abs (namesOpacity - namesTargetOpacity) < 0.01f) namesOpacity = namesTargetOpacity;
+    if (std::abs (levelsOpacity - levelsTargetOpacity) < 0.01f) levelsOpacity = levelsTargetOpacity;
+    if (std::abs (namesOpacity - namesTargetOpacity) > 0.005f
+        || std::abs (levelsOpacity - levelsTargetOpacity) > 0.005f)
+        repaint();
 }
 
 void CabinetView::setSlotLevel (int slot, float level)
