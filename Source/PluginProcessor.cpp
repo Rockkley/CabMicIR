@@ -98,6 +98,15 @@ CabMicIRAudioProcessor::createParameterLayout()
             juce::NormalisableRange<float> (-1.0f, 1.0f, 0.001f), 0.0f));
         layout.add (std::make_unique<juce::AudioParameterBool> (
             juce::ParameterID { prefix + "Phase", 1 }, "IR " + juce::String (slot + 1) + " Invert Phase", false));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { prefix + "VolumeDb", 1 }, "IR " + juce::String (slot + 1) + " Volume",
+            juce::NormalisableRange<float> (-24.0f, 12.0f, 0.01f), 0.0f));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { prefix + "LowPassHz", 1 }, "IR " + juce::String (slot + 1) + " Low-pass",
+            juce::NormalisableRange<float> (500.0f, 20000.0f, 1.0f, 0.35f), 20000.0f));
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { prefix + "HighPassHz", 1 }, "IR " + juce::String (slot + 1) + " High-pass",
+            juce::NormalisableRange<float> (20.0f, 2000.0f, 1.0f, 0.35f), 20.0f));
     }
 
     juce::StringArray microphoneModels;
@@ -131,6 +140,9 @@ void CabMicIRAudioProcessor::cacheParameterPointers()
         irSlotMuteParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Mute");
         irSlotPanParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Pan");
         irSlotPhaseParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "Phase");
+        irSlotVolumeParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "VolumeDb");
+        irSlotLowPassParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "LowPassHz");
+        irSlotHighPassParameters[static_cast<std::size_t> (slot)] = parameters.getRawParameterValue (prefix + "HighPassHz");
     }
 
     for (int i = 0; i < microphoneCount; ++i)
@@ -477,11 +489,17 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             const auto irPan = slot >= 0 && slot < 8
                 ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
                 : 0.0f;
+            const auto slotIndex = static_cast<std::size_t> (juce::jlimit (0, 7, slot));
             const auto invertPhase = slot >= 0 && slot < 8
-                && readParameter (irSlotPhaseParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
+                && readParameter (irSlotPhaseParameters[slotIndex], 0.0f) >= 0.5f;
+            const auto volumeDb = readParameter (irSlotVolumeParameters[slotIndex], 0.0f);
+            const auto volumeGain = juce::Decibels::decibelsToGain (volumeDb);
+            const auto lowPassHz = readParameter (irSlotLowPassParameters[slotIndex], 20000.0f);
+            const auto highPassHz = readParameter (irSlotHighPassParameters[slotIndex], 20.0f);
             weights[responseIndex] = audibleWeights[responseIndex];
             convolutionEngines[index]->setTargetSlotMix (
-                responseIndex, result.gain, result.delayMs, irPan, invertPhase);
+                responseIndex, result.gain, result.delayMs, irPan, invertPhase,
+                volumeGain, lowPassHz, highPassHz);
         }
 
         convolutionEngines[index]->setTargetWeights (weights, count);
