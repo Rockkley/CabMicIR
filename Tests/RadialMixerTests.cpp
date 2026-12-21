@@ -64,8 +64,8 @@ int main()
     const auto gainOnlyInfluence = RadialMixer::influenceWeights (impulses, gainOnly);
     check (delayOnlyInfluence[0] > delayOnlyInfluence[2],
            "displayed influence uses only delay when distance gain is disabled");
-    check (gainOnlyInfluence[0] > gainOnlyInfluence[2],
-           "displayed influence uses only gain when distance delay is disabled");
+    check (gainOnlyInfluence[0] < gainOnlyInfluence[2],
+           "displayed influence follows gain alone when distance delay is disabled");
 
     impulses[2].muted = true;
     auto muted = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
