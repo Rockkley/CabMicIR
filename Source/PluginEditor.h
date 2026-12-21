@@ -40,6 +40,7 @@ private:
     juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
     juce::TextButton namesButton { "Names" }, levelsButton { "Levels" };
     juce::Slider wetSlider, outputSlider;
+    float levelAnimationPhase = 0.0f;
 
 
     std::array<juce::Label, slotCount> slotLabels;
