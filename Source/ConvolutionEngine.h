@@ -27,6 +27,7 @@ public:
     void setBypassed (bool shouldBypass) noexcept;
     void process (juce::AudioBuffer<float>& buffer) noexcept;
     void process (juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
+    float getSlotLevel (std::size_t slot) const noexcept;
     static double depthToDelayMs (double deltaY, double yUnitsPerMeter, double manualTrimMs = 0.0) noexcept;
 private:
     struct Slot;
