@@ -106,7 +106,7 @@ CabMicIRAudioProcessor::createParameterLayout()
             juce::NormalisableRange<float> (500.0f, 20000.0f, 1.0f, 0.35f), 20000.0f));
         layout.add (std::make_unique<juce::AudioParameterFloat> (
             juce::ParameterID { prefix + "HighPassHz", 1 }, "IR " + juce::String (slot + 1) + " High-pass",
-            juce::NormalisableRange<float> (20.0f, 2000.0f, 1.0f, 0.35f), 20.0f));
+            juce::NormalisableRange<float> (0.0f, 2000.0f, 1.0f, 0.35f), 0.0f));
     }
 
     juce::StringArray microphoneModels;
@@ -495,7 +495,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             const auto volumeDb = readParameter (irSlotVolumeParameters[slotIndex], 0.0f);
             const auto volumeGain = juce::Decibels::decibelsToGain (volumeDb);
             const auto lowPassHz = readParameter (irSlotLowPassParameters[slotIndex], 20000.0f);
-            const auto highPassHz = readParameter (irSlotHighPassParameters[slotIndex], 20.0f);
+            const auto highPassHz = readParameter (irSlotHighPassParameters[slotIndex], 0.0f);
             weights[responseIndex] = audibleWeights[responseIndex];
             convolutionEngines[index]->setTargetSlotMix (
                 responseIndex, result.gain, result.delayMs, irPan, invertPhase,
