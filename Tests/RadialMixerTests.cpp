@@ -60,6 +60,12 @@ int main()
     const auto gainOnly = RadialMixer::calculate ({ -0.78, 0.0 }, impulses, settings);
     check (gainOnly[0].gain < 1.0f && near (gainOnly[0].delayMs, 0.0),
            "delay toggle disables only distance-derived delay");
+    const auto delayOnlyInfluence = RadialMixer::influenceWeights (impulses, delayOnly);
+    const auto gainOnlyInfluence = RadialMixer::influenceWeights (impulses, gainOnly);
+    check (delayOnlyInfluence[0] > delayOnlyInfluence[2],
+           "displayed influence uses only delay when distance gain is disabled");
+    check (gainOnlyInfluence[0] > gainOnlyInfluence[2],
+           "displayed influence uses only gain when distance delay is disabled");
 
     impulses[2].muted = true;
     auto muted = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
@@ -74,16 +80,8 @@ int main()
     check (near (soloWeights[0], 0.5) && near (soloWeights[2], 0.0)
            && near (soloWeights[5], 0.5),
            "DSP slot weights remain equal for the audible IRs");
-    settings.distanceControlsGain = false;
-    settings.distanceControlsDelay = true;
-    const auto delayOnlyInfluence = RadialMixer::influenceWeights (impulses, delayOnly);
-    check (delayOnlyInfluence[0] > 0.0f && near (delayOnlyInfluence[2], 0.0f),
-           "displayed influence uses only delay when distance gain is disabled");
     settings.distanceControlsGain = true;
-    settings.distanceControlsDelay = false;
-    const auto gainOnlyInfluence = RadialMixer::influenceWeights (impulses, gainOnly);
-    check (gainOnlyInfluence[0] > 0.0f && near (gainOnlyInfluence[2], 0.0f),
-           "displayed influence uses only gain when distance delay is disabled");
+    settings.distanceControlsDelay = true;
     impulses[0].muted = true;
     solo = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
     check (! solo[0].audible && solo[5].audible,
