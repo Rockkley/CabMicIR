@@ -500,6 +500,16 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotLabels[index].setColour (juce::Label::backgroundColourId, juce::Colour (0xff242c34));
         slotLabels[index].setColour (juce::Label::textColourId, foreground);
         slotLabels[index].setOpaque (true);
+        const std::array<juce::String, 3> filterCaptions { "VOLUME", "LOW-PASS", "HIGH-PASS" };
+        for (std::size_t control = 0; control < 3; ++control)
+        {
+            auto& caption = slotFilterLabels[index][control];
+            caption.setText (filterCaptions[control], juce::dontSendNotification);
+            caption.setFont (juce::Font (8.0f, juce::Font::bold));
+            caption.setColour (juce::Label::textColourId, muted);
+            caption.setJustificationType (juce::Justification::centred);
+            addAndMakeVisible (caption);
+        }
     }
 
     setResizable (true, true);
@@ -638,9 +648,16 @@ void CabMicIRAudioProcessorEditor::resized()
         slotLabels[index].setBounds (titleRow.reduced (2, 0));
 
         auto controlsRow = rightPanel.removeFromTop (34).reduced (1, 0);
-        slotVolumeSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
-        slotLowPassSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
-        slotHighPassSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
+        const std::array<juce::Slider*, 3> controls {
+            &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
+        };
+        const std::array<juce::String, 3> captions { "VOLUME", "LOW-PASS", "HIGH-PASS" };
+        for (std::size_t control = 0; control < controls.size(); ++control)
+        {
+            auto cell = controlsRow.removeFromLeft (88).reduced (2, 0);
+            slotFilterLabels[index][control].setBounds (cell.removeFromTop (10));
+            controls[control]->setBounds (cell);
+        }
         slotPhaseButtons[index].setBounds (controlsRow.reduced (3, 1));
     }
 
