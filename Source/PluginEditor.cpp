@@ -110,16 +110,21 @@ public:
             if (id == "distanceGain" || id == "distanceDelay")
             {
                 auto textArea = b.toNearestInt();
-                g.setFont (juce::Font (9.5f, juce::Font::bold));
-                auto leftText = textArea.removeFromLeft (textArea.getWidth() / 2 - 5);
-                auto rightText = textArea.removeFromRight (textArea.getWidth() / 2 - 5);
-                g.drawFittedText ("Distance", leftText, juce::Justification::centred, 1);
-                g.drawFittedText (id == "distanceGain" ? "Gain" : "Delay", rightText, juce::Justification::centred, 1);
-                const auto midY = static_cast<float> (textArea.getCentreY());
-                const auto x1 = static_cast<float> (textArea.getX() + 1), x2 = static_cast<float> (textArea.getRight() - 2);
-                g.drawLine (x1, midY, x2, midY, 1.4f);
-                g.drawLine (x2 - 4, midY - 3, x2, midY, 1.4f);
-                g.drawLine (x2 - 4, midY + 3, x2, midY, 1.4f);
+                g.setFont (juce::Font (9.2f, juce::Font::bold));
+                const auto arrowWidth = 18;
+                const auto wordWidth = (textArea.getWidth() - arrowWidth - 4) / 2;
+                auto sourceWord = textArea.removeFromLeft (wordWidth);
+                auto arrowArea = textArea.removeFromLeft (arrowWidth + 4);
+                auto targetWord = textArea;
+                g.drawFittedText ("Distance", sourceWord, juce::Justification::centred, 1);
+                g.drawFittedText (id == "distanceGain" ? "Gain" : "Delay",
+                                  targetWord, juce::Justification::centred, 1);
+                const auto midY = static_cast<float> (arrowArea.getCentreY());
+                const auto x1 = static_cast<float> (arrowArea.getX() + 2);
+                const auto x2 = static_cast<float> (arrowArea.getRight() - 3);
+                g.drawLine (x1, midY, x2, midY, 1.5f);
+                g.drawLine (x2 - 4.0f, midY - 3.0f, x2, midY, 1.5f);
+                g.drawLine (x2 - 4.0f, midY + 3.0f, x2, midY, 1.5f);
             }
             else
             {
@@ -134,11 +139,17 @@ public:
         const auto stroke = 2.0f;
         if (id == "phase")
         {
-            juce::Path wave; wave.startNewSubPath (cx - 10, cy);
-            wave.cubicTo (cx - 7, cy - 8, cx - 3, cy - 8, cx, cy);
-            wave.cubicTo (cx + 3, cy + 8, cx + 7, cy + 8, cx + 10, cy);
-            g.strokePath (wave, juce::PathStrokeType (2.0f));
-            g.drawLine (cx - 10, cy + 10, cx + 10, cy + 10, 1.2f);
+            // Polarity inversion: two opposing waveform lobes, not a prohibition sign.
+            juce::Path positiveWave;
+            positiveWave.startNewSubPath (cx - 10.0f, cy - 3.0f);
+            positiveWave.cubicTo (cx - 6.0f, cy - 11.0f, cx - 2.0f, cy - 11.0f, cx + 1.0f, cy - 3.0f);
+            positiveWave.cubicTo (cx + 4.0f, cy + 5.0f, cx + 7.0f, cy + 5.0f, cx + 10.0f, cy - 3.0f);
+            g.strokePath (positiveWave, juce::PathStrokeType (1.8f));
+            juce::Path invertedWave;
+            invertedWave.startNewSubPath (cx - 10.0f, cy + 5.0f);
+            invertedWave.cubicTo (cx - 6.0f, cy + 13.0f, cx - 2.0f, cy + 13.0f, cx + 1.0f, cy + 5.0f);
+            invertedWave.cubicTo (cx + 4.0f, cy - 3.0f, cx + 7.0f, cy - 3.0f, cx + 10.0f, cy + 5.0f);
+            g.strokePath (invertedWave, juce::PathStrokeType (1.8f));
         }
         else if (id == "solo" || id == "mute")
         {
