@@ -32,7 +32,8 @@ public:
     void setNamesVisible (bool visible);
     void setLevelsVisible (bool visible);
     void setSlotLevel (int slot, float level);
-    void setLevelAnimationPhase (float phase);\n    void advanceViewModeAnimations();
+    void setLevelAnimationPhase (float phase);
+    void advanceViewModeAnimations();
 
 private:
     juce::Point<float> fieldCentre() const;
@@ -51,7 +52,8 @@ private:
     std::array<std::array<float, 8>, 2> slotDelayMs {};
     std::array<float, 8> slotAngles {};
     std::array<bool, 8> slotSolo {};
-    std::array<bool, 8> slotMute {};\n    std::array<bool, 8> slotPhaseInverted {};
+    std::array<bool, 8> slotMute {};
+    std::array<bool, 8> slotPhaseInverted {};
     std::array<float, 8> slotLevels {};
     bool namesVisible = false;
     bool levelsVisible = false;
