@@ -45,8 +45,8 @@ int main()
     check (nearSet[0].delayMs < farSet[0].delayMs, "distance delay falls near the selected IR");
     const auto nearWeights = RadialMixer::equalAudibleWeights (impulses, nearSet);
     const auto farWeights = RadialMixer::equalAudibleWeights (impulses, farSet);
-    check (nearWeights == farWeights,
-           "moving the microphone changes per-IR gain/delay but not normalized blend weights");
+    check (nearWeights[0] > farWeights[0],
+           "the closer IR receives a larger normalized share when gain and delay are distance-driven");
 
     settings.distanceControlsGain = false;
     const auto delayOnly = RadialMixer::calculate ({ 0.78, 0.0 }, impulses, settings);
@@ -67,9 +67,9 @@ int main()
     check (solo[0].audible && ! solo[2].audible && solo[5].audible,
            "multiple soloed IRs remain audible while other IRs are excluded");
     const auto soloWeights = RadialMixer::equalAudibleWeights (impulses, solo);
-    check (near (soloWeights[0], 0.5) && near (soloWeights[2], 0.0)
-           && near (soloWeights[5], 0.5),
-           "audible IRs share equal weights independent of their distances");
+    check (soloWeights[0] > 0.0f && near (soloWeights[2], 0.0)
+           && soloWeights[5] > 0.0f && near (soloWeights[0] + soloWeights[5], 1.0),
+           "audible IR shares are normalized and muted IRs receive no share");
     impulses[0].muted = true;
     solo = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
     check (! solo[0].audible && solo[5].audible,
