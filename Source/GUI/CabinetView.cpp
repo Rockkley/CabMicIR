@@ -114,7 +114,6 @@ void CabinetView::paint (juce::Graphics& g)
 
         const auto point = slotPoint (i);
         const auto weightA = juce::jlimit (0.0f, 1.0f, slotWeights[0][index]);
-        const auto weight = weightA;
         const auto selected = selectedSlot == i;
         const auto solo = slotSolo[index];
         const auto muted = slotMute[index];
