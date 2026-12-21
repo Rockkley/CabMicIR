@@ -12,6 +12,7 @@ struct ConvolutionEngine::Slot {
     float currentPan = 0.0f;
     std::atomic<bool> invertPhase { false };
     float currentPhase = 1.0f;
+    std::atomic<float> outputLevel { 0.0f };
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -38,7 +39,7 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
 }
 void ConvolutionEngine::reset() noexcept
 {
-    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); slot->currentPhase = 1.0f; }
+    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); slot->currentPhase = 1.0f; }
     wetAccumulator.clear(); dryCopy.clear();
 }
 bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
@@ -102,7 +103,20 @@ void ConvolutionEngine::setTargetWeights (
         slots[i]->targetWeight.store (value, std::memory_order_release);
     }
 }
-void ConvolutionEngine::clearImpulseResponses() noexcept { for (auto& slot : slots) slot->targetWeight.store (0.0f, std::memory_order_release); }
+void ConvolutionEngine::clearImpulseResponses() noexcept
+{
+    for (auto& slot : slots)
+    {
+        slot->targetWeight.store (0.0f, std::memory_order_release);
+        slot->outputLevel.store (0.0f, std::memory_order_release);
+    }
+}
+
+float ConvolutionEngine::getSlotLevel (std::size_t index) const noexcept
+{
+    return index < slots.size()
+        ? slots[index]->outputLevel.load (std::memory_order_acquire) : 0.0f;
+}
 
 void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan, bool invertPhase) noexcept
 {
@@ -139,7 +153,11 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
     wetAccumulator.clear (0, samples);
     for (auto& slot : slots) {
         const auto target = slot->targetWeight.load (std::memory_order_acquire);
-        if (target <= 0.0f && slot->currentWeight <= 0.0f) continue;
+        if (target <= 0.0f && slot->currentWeight <= 0.0f)
+        {
+            slot->outputLevel.store (0.0f, std::memory_order_release);
+            continue;
+        }
         slot->work.clear (0, samples);
         for (int ch = 0; ch < channels; ++ch) slot->work.copyFrom (ch, 0, buffer, ch, 0, samples);
         juce::dsp::AudioBlock<float> block (slot->work);
@@ -154,6 +172,8 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         const auto panTarget = slot->targetPan.load (std::memory_order_acquire);
         const auto phaseTarget = slot->invertPhase.load (std::memory_order_acquire) ? -1.0f : 1.0f;
         auto phase = slot->currentPhase;
+        double levelEnergy = 0.0;
+        int levelSamples = 0;
         for (int s = 0; s < samples; ++s) {
             phase += (phaseTarget - phase) * static_cast<float> (smoothingCoefficient);
             weight += (target - weight) * static_cast<float> (smoothingCoefficient);
@@ -163,9 +183,20 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             for (int ch = 0; ch < channels; ++ch)
             {
                 const auto channelPan = ch == 0 ? panGains[0] : panGains[1];
-                destination[ch][s] += source[ch][s] * channelPan * weight * phase;
+                const auto contribution = source[ch][s] * channelPan * weight * phase;
+                destination[ch][s] += contribution;
+                levelEnergy += static_cast<double> (contribution) * contribution;
+                ++levelSamples;
             }
         }
+        const auto rms = levelSamples > 0
+            ? static_cast<float> (std::sqrt (levelEnergy / static_cast<double> (levelSamples))) : 0.0f;
+        const auto targetLevel = rms > 1.0e-6f
+            ? juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (rms) + 48.0f) / 48.0f)
+            : 0.0f;
+        const auto previousLevel = slot->outputLevel.load (std::memory_order_relaxed);
+        slot->outputLevel.store (previousLevel + (targetLevel - previousLevel) * 0.55f,
+                                 std::memory_order_release);
         if (std::abs (target - weight) < 1.0e-6f)
             weight = target;
         slot->currentWeight = weight;
