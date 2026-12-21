@@ -109,6 +109,9 @@ private:
     std::array<std::atomic<float>*, 8> irSlotMuteParameters {};
     std::array<std::atomic<float>*, 8> irSlotPanParameters {};
     std::array<std::atomic<float>*, 8> irSlotPhaseParameters {};
+    std::array<std::atomic<float>*, 8> irSlotVolumeParameters {};
+    std::array<std::atomic<float>*, 8> irSlotLowPassParameters {};
+    std::array<std::atomic<float>*, 8> irSlotHighPassParameters {};
     std::array<std::atomic<float>, 8> irSlotLevels {};
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
