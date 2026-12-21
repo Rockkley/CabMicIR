@@ -38,14 +38,16 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
         slot->convolver.reset(); slot->spatialDelay.reset(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f;
         slot->targetPan.store (0.0f, std::memory_order_relaxed);
         slot->currentPan = 0.0f;
-        slot->currentPhase = 1.0f;
+        slot->currentPhase = 1.0f; slot->currentVolume = 1.0f; slot->currentLowPassHz = 20000.0f; slot->currentHighPassHz = 20.0f;
+        slot->lowPassState = {}; slot->highPassInputState = {}; slot->highPassOutputState = {};
+        slot->targetVolume.store (1.0f, std::memory_order_relaxed); slot->targetLowPassHz.store (20000.0f, std::memory_order_relaxed); slot->targetHighPassHz.store (20.0f, std::memory_order_relaxed);
         slot->targetWeight.store (0.0f, std::memory_order_relaxed);
     }
     currentWet = targetWet.load (std::memory_order_relaxed);
 }
 void ConvolutionEngine::reset() noexcept
 {
-    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); slot->currentPhase = 1.0f; }
+    for (auto& slot : slots) { slot->convolver.reset(); slot->spatialDelay.reset(); slot->work.clear(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f; slot->currentPan = slot->targetPan.load (std::memory_order_relaxed); slot->currentPhase = 1.0f; slot->lowPassState = {}; slot->highPassInputState = {}; slot->highPassOutputState = {}; }
     wetAccumulator.clear(); dryCopy.clear();
 }
 bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses)
@@ -181,6 +183,12 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         const auto panTarget = slot->targetPan.load (std::memory_order_acquire);
         const auto phaseTarget = slot->invertPhase.load (std::memory_order_acquire) ? -1.0f : 1.0f;
         auto phase = slot->currentPhase;
+        auto volume = slot->currentVolume;
+        auto lowPassHz = slot->currentLowPassHz;
+        auto highPassHz = slot->currentHighPassHz;
+        const auto volumeTarget = slot->targetVolume.load (std::memory_order_acquire);
+        const auto lowPassTarget = slot->targetLowPassHz.load (std::memory_order_acquire);
+        const auto highPassTarget = slot->targetHighPassHz.load (std::memory_order_acquire);
         double levelEnergy = 0.0;
         int levelSamples = 0;
         for (int s = 0; s < samples; ++s) {
@@ -192,8 +200,21 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             pan += (panTarget - pan) * static_cast<float> (smoothingCoefficient);
             const auto panGains = channels > 1 ? stereoBalanceGains (pan)
                                                : std::array<float, 2> { 1.0f, 1.0f };
+            const auto lpAlpha = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi
+                * juce::jlimit (500.0f, 20000.0f, lowPassHz) / static_cast<float> (currentSampleRate));
+            const auto hpAlpha = std::exp (-2.0f * juce::MathConstants<float>::pi
+                * juce::jlimit (20.0f, 2000.0f, highPassHz) / static_cast<float> (currentSampleRate));
             for (int ch = 0; ch < channels; ++ch)
             {
+                auto sample = source[ch][s];
+                auto& lpState = slot->lowPassState[static_cast<std::size_t> (ch)];
+                auto& hpInput = slot->highPassInputState[static_cast<std::size_t> (ch)];
+                auto& hpOutput = slot->highPassOutputState[static_cast<std::size_t> (ch)];
+                const auto highPassed = hpAlpha * (hpOutput + sample - hpInput);
+                hpInput = sample;
+                hpOutput = highPassed;
+                lpState += lpAlpha * (highPassed - lpState);
+                source[ch][s] = lpState;
                 const auto channelPan = ch == 0 ? panGains[0] : panGains[1];
                 const auto contribution = source[ch][s] * channelPan * weight * phase * volume;
                 destination[ch][s] += contribution;
