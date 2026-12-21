@@ -726,7 +726,7 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
         };
         const auto results = cabmicir::RadialMixer::calculate (microphone, impulses, settings);
 
-        const auto weights = cabmicir::RadialMixer::equalAudibleWeights (impulses, results);
+        const auto weights = cabmicir::RadialMixer::influenceWeights (impulses, results);
         for (int slot = 0; slot < slotCount; ++slot)
         {
             const auto index = static_cast<std::size_t> (slot);
