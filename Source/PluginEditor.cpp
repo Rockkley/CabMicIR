@@ -513,7 +513,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     }
 
     setResizable (true, true);
-    setResizeLimits (1040, 740, 2000, 1400);
+    setResizeLimits (1040, 900, 2000, 1400);
     setSize (1480, 920);
 
     // Restore files and their polar positions. Older states without angle metadata
@@ -640,7 +640,7 @@ void CabMicIRAudioProcessorEditor::resized()
     for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
-        auto titleRow = rightPanel.removeFromTop (32).reduced (1, 1);
+        auto titleRow = rightPanel.removeFromTop (30).reduced (1, 1);
         clearButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         loadButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotMuteButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
@@ -648,7 +648,7 @@ void CabMicIRAudioProcessorEditor::resized()
         slotPanSliders[index].setBounds (titleRow.removeFromRight (94).reduced (1, 1));
         slotLabels[index].setBounds (titleRow.reduced (2, 0));
 
-        auto controlsRow = rightPanel.removeFromTop (34).reduced (1, 0);
+        auto controlsRow = rightPanel.removeFromTop (38).reduced (1, 0);
         const std::array<juce::Slider*, 3> controls {
             &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
         };
