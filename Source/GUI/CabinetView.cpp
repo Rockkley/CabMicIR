@@ -107,7 +107,7 @@ void CabinetView::paint (juce::Graphics& g)
 
 
     // Per-IR meters are post-convolution and post-spatial-delay. Highlights travel IR -> MIC.
-    if (levelsVisible)
+    if (levelsOpacity > 0.005f)
     {
         const auto mic = micPoint (0);
         for (int i = 0; i < 8; ++i)
@@ -184,7 +184,7 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Justification::centred);
     }
     // Persistent IR names remain outside the circular field and follow their anchors.
-    if (namesVisible)
+    if (namesOpacity > 0.005f)
     {
         g.setFont (juce::Font (10.0f, juce::Font::bold));
         for (int i = 0; i < 8; ++i)
@@ -207,9 +207,9 @@ void CabinetView::paint (juce::Graphics& g)
             const juce::Rectangle<float> labelBounds (x, y, width, 20.0f);
             g.setColour (juce::Colour (0xe51b222a).withAlpha (namesOpacity));
             g.fillRoundedRectangle (labelBounds, 5.0f);
-            g.setColour (gold.withAlpha (0.82f));
+            g.setColour (gold.withAlpha (0.82f * namesOpacity));
             g.drawRoundedRectangle (labelBounds, 5.0f, 0.9f);
-            g.setColour (text);
+            g.setColour (text.withAlpha (namesOpacity));
             g.drawFittedText (labelText, labelBounds.reduced (6.0f, 1.0f).toNearestInt(),
                               juce::Justification::centred, 1, 0.78f);
         }
