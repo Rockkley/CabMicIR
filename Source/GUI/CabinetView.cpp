@@ -195,7 +195,7 @@ void CabinetView::paint (juce::Graphics& g)
             const juce::Point<float> outward { std::cos (angle), std::sin (angle) };
             const auto labelText = slotNames[index].fromLastOccurrenceOf ("/", false, false);
             const auto width = juce::jlimit (76.0f, 154.0f,
-                static_cast<float> (g.getCurrentFont().getStringWidth (labelText)) + 18.0f);
+                static_cast<float> (labelText.length()) * 6.4f + 18.0f);
             const auto radialHalfExtent = std::abs (outward.x) * width * 0.5f
                 + std::abs (outward.y) * 10.0f;
             const auto labelCentre = point + outward * (radialHalfExtent + 7.0f);
