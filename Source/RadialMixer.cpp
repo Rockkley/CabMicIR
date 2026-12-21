@@ -81,6 +81,21 @@ std::array<float, RadialMixer::maximumIRs> RadialMixer::equalAudibleWeights (
     const std::array<Result, maximumIRs>& results) noexcept
 {
     std::array<float, maximumIRs> weights {};
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        if (impulses[i].loaded && results[i].audible) ++count;
+    if (count == 0) return weights;
+    const auto share = 1.0f / static_cast<float> (count);
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        if (impulses[i].loaded && results[i].audible) weights[i] = share;
+    return weights;
+}
+
+std::array<float, RadialMixer::maximumIRs> RadialMixer::influenceWeights (
+    const std::array<IRControl, maximumIRs>& impulses,
+    const std::array<Result, maximumIRs>& results) noexcept
+{
+    std::array<float, maximumIRs> weights {};
     std::array<double, maximumIRs> scores {};
     double totalScore = 0.0;
     for (std::size_t i = 0; i < maximumIRs; ++i)
