@@ -41,8 +41,12 @@ public:
     static std::array<Result, maximumIRs> calculate (
         Point microphone, const std::array<IRControl, maximumIRs>& impulses,
         const Settings& settings) noexcept;
-    /** Equal normalized weights for audible loaded IRs; distance affects only Result::gain/delayMs. */
+    /** Equal DSP slot weights; per-IR gain and delay are applied independently in the signal path. */
     static std::array<float, maximumIRs> equalAudibleWeights (
+        const std::array<IRControl, maximumIRs>& impulses,
+        const std::array<Result, maximumIRs>& results) noexcept;
+    /** Display-only normalized influence estimate from linear gain and inverse delay. */
+    static std::array<float, maximumIRs> influenceWeights (
         const std::array<IRControl, maximumIRs>& impulses,
         const std::array<Result, maximumIRs>& results) noexcept;
     static void distributeEvenly (std::array<IRControl, maximumIRs>& impulses) noexcept;

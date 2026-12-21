@@ -46,7 +46,11 @@ int main()
     const auto nearWeights = RadialMixer::equalAudibleWeights (impulses, nearSet);
     const auto farWeights = RadialMixer::equalAudibleWeights (impulses, farSet);
     check (nearWeights == farWeights,
-           "moving the microphone changes per-IR gain/delay but not normalized blend weights");
+           "DSP slot weights remain equal because gain and delay are applied independently in the signal path");
+    const auto nearInfluence = RadialMixer::influenceWeights (impulses, nearSet);
+    const auto farInfluence = RadialMixer::influenceWeights (impulses, farSet);
+    check (nearInfluence[0] > farInfluence[0],
+           "the closer IR receives a larger displayed influence share when gain and delay are distance-driven");
 
     settings.distanceControlsGain = false;
     const auto delayOnly = RadialMixer::calculate ({ 0.78, 0.0 }, impulses, settings);
@@ -56,6 +60,12 @@ int main()
     const auto gainOnly = RadialMixer::calculate ({ -0.78, 0.0 }, impulses, settings);
     check (gainOnly[0].gain < 1.0f && near (gainOnly[0].delayMs, 0.0),
            "delay toggle disables only distance-derived delay");
+    const auto delayOnlyInfluence = RadialMixer::influenceWeights (impulses, delayOnly);
+    const auto gainOnlyInfluence = RadialMixer::influenceWeights (impulses, gainOnly);
+    check (delayOnlyInfluence[0] > delayOnlyInfluence[2],
+           "displayed influence uses only delay when distance gain is disabled");
+    check (gainOnlyInfluence[0] < gainOnlyInfluence[2],
+           "displayed influence follows gain alone when distance delay is disabled");
 
     impulses[2].muted = true;
     auto muted = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
@@ -69,7 +79,9 @@ int main()
     const auto soloWeights = RadialMixer::equalAudibleWeights (impulses, solo);
     check (near (soloWeights[0], 0.5) && near (soloWeights[2], 0.0)
            && near (soloWeights[5], 0.5),
-           "audible IRs share equal weights independent of their distances");
+           "DSP slot weights remain equal for the audible IRs");
+    settings.distanceControlsGain = true;
+    settings.distanceControlsDelay = true;
     impulses[0].muted = true;
     solo = RadialMixer::calculate ({ 0.0, 0.0 }, impulses, settings);
     check (! solo[0].audible && solo[5].audible,

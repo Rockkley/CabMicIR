@@ -114,7 +114,6 @@ void CabinetView::paint (juce::Graphics& g)
 
         const auto point = slotPoint (i);
         const auto weightA = juce::jlimit (0.0f, 1.0f, slotWeights[0][index]);
-        const auto weight = weightA;
         const auto selected = selectedSlot == i;
         const auto solo = slotSolo[index];
         const auto muted = slotMute[index];
@@ -139,21 +138,18 @@ void CabinetView::paint (juce::Graphics& g)
         const auto label = juce::String (i + 1);
         g.drawText (label, juce::Rectangle<float> (point.x - 12.0f, point.y - 27.0f, 24.0f, 14.0f),
                     juce::Justification::centred);
-        if (weight > 0.005f)
-        {
-            g.setFont (juce::Font (8.5f, juce::Font::bold));
-            g.setColour (goldBright);
-            g.drawText (juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
-                        juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
-                        juce::Justification::centred);
-        }
+        g.setFont (juce::Font (8.5f, juce::Font::bold));
+        g.setColour (goldBright);
+        g.drawText (juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
+                    juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
+                    juce::Justification::centred);
     }
 
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
         const auto mic = micPoint (microphoneIndex);
         g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillEllipse (mic.x - 23.0f, mic.y + 13.0f, 46.0f, 12.0f);
+        g.fillEllipse (mic.x - 23.0f, mic.y + 45.0f, 46.0f, 10.0f);
         drawMicrophone (g, mic, microphoneIndex);
     }
 

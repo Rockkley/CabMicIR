@@ -81,17 +81,34 @@ std::array<float, RadialMixer::maximumIRs> RadialMixer::equalAudibleWeights (
     const std::array<Result, maximumIRs>& results) noexcept
 {
     std::array<float, maximumIRs> weights {};
-    std::size_t audibleCount = 0;
+    std::size_t count = 0;
     for (std::size_t i = 0; i < maximumIRs; ++i)
-        if (impulses[i].loaded && results[i].audible)
-            ++audibleCount;
-    if (audibleCount == 0)
-        return weights;
+        if (impulses[i].loaded && results[i].audible) ++count;
+    if (count == 0) return weights;
+    const auto share = 1.0f / static_cast<float> (count);
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        if (impulses[i].loaded && results[i].audible) weights[i] = share;
+    return weights;
+}
 
-    const auto weight = 1.0f / static_cast<float> (audibleCount);
+std::array<float, RadialMixer::maximumIRs> RadialMixer::influenceWeights (
+    const std::array<IRControl, maximumIRs>& impulses,
+    const std::array<Result, maximumIRs>& results) noexcept
+{
+    std::array<float, maximumIRs> weights {};
+    std::array<double, maximumIRs> scores {};
+    double totalScore = 0.0;
     for (std::size_t i = 0; i < maximumIRs; ++i)
-        if (impulses[i].loaded && results[i].audible)
-            weights[i] = weight;
+    {
+        if (! impulses[i].loaded || ! results[i].audible) continue;
+        const auto gain = std::max (0.0, finiteOr (results[i].gain, 1.0));
+        const auto delay = std::max (0.0, finiteOr (results[i].delayMs, 0.0));
+        scores[i] = gain / (1.0 + delay);
+        totalScore += scores[i];
+    }
+    if (! std::isfinite (totalScore) || totalScore <= 0.0) return weights;
+    for (std::size_t i = 0; i < maximumIRs; ++i)
+        weights[i] = static_cast<float> (scores[i] / totalScore);
     return weights;
 }
 
