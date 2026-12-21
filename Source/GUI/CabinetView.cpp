@@ -121,7 +121,7 @@ void CabinetView::paint (juce::Graphics& g)
             if (level > 0.85f)
                 meterColour = juce::Colour (0xffffd15c).interpolatedWith (
                     juce::Colour (0xffff5d62), juce::jlimit (0.0f, 1.0f, (level - 0.85f) / 0.15f));
-            g.setColour (meterColour.withAlpha (0.18f + 0.30f * level));
+            g.setColour (meterColour.withAlpha ((0.18f + 0.30f * level) * levelsOpacity));
             g.drawLine (start.x, start.y, mic.x, mic.y, 5.0f);
             constexpr int segments = 28;
             for (int segment = 0; segment < segments; ++segment)
@@ -137,7 +137,7 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::jlimit (0.0f, 0.92f, brightness));
                 const auto p0 = start + (mic - start) * t0;
                 const auto p1 = start + (mic - start) * t1;
-                g.setColour (colour.withAlpha (0.30f + 0.70f * level));
+                g.setColour (colour.withAlpha ((0.30f + 0.70f * level) * levelsOpacity));
                 g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.2f + level * 1.2f);
             }
         }
@@ -204,7 +204,7 @@ void CabinetView::paint (juce::Graphics& g)
             x = juce::jlimit (3.0f, std::max (3.0f, static_cast<float> (getWidth()) - width - 3.0f), x);
             y = juce::jlimit (27.0f, std::max (27.0f, static_cast<float> (getHeight()) - 28.0f), y);
             const juce::Rectangle<float> labelBounds (x, y, width, 20.0f);
-            g.setColour (juce::Colour (0xe51b222a));
+            g.setColour (juce::Colour (0xe51b222a).withAlpha (namesOpacity));
             g.fillRoundedRectangle (labelBounds, 5.0f);
             g.setColour (gold.withAlpha (0.82f));
             g.drawRoundedRectangle (labelBounds, 5.0f, 0.9f);
@@ -446,6 +446,15 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
         const auto mic = micPoint (microphoneIndex);
         if (point.getDistanceFrom (mic) <= 32.0f)
         {
+            if (event.mods.isRightButtonDown() && event.getNumberOfClicks() >= 2)
+            {
+                const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
+                setParameter (prefix + "X", 50.0f);
+                setParameter (prefix + "Y", 50.0f);
+                if (onMicMoved) onMicMoved (microphoneIndex);
+                repaint();
+                return;
+            }
             draggingMic = microphoneIndex;
             dragOffset = mic - point;
             setMouseCursor (juce::MouseCursor::DraggingHandCursor);
