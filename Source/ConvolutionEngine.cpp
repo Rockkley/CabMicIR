@@ -29,7 +29,7 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
     for (auto& slot : slots) {
         slot->convolver.prepare (spec); slot->work.setSize (preparedChannels, preparedBlockSize);
         slot->spatialDelay.prepare (currentSampleRate, preparedChannels, 12.0, 20.0);
-        slot->convolver.reset(); slot->spatialDelay.reset(); slot->currentWeight = 0.0f;
+        slot->convolver.reset(); slot->spatialDelay.reset(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f;
         slot->targetPan.store (0.0f, std::memory_order_relaxed);
         slot->currentPan = 0.0f;
         slot->currentPhase = 1.0f;
