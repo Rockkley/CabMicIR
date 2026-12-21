@@ -13,6 +13,12 @@ struct ConvolutionEngine::Slot {
     std::atomic<bool> invertPhase { false };
     float currentPhase = 1.0f;
     std::atomic<float> outputLevel { 0.0f };
+    std::atomic<float> targetVolume { 1.0f };
+    std::atomic<float> targetLowPassHz { 20000.0f };
+    std::atomic<float> targetHighPassHz { 20.0f };
+    float currentVolume = 1.0f;
+    float currentLowPassHz = 20000.0f, currentHighPassHz = 20.0f;
+    std::array<float, 2> lowPassState {}, highPassInputState {}, highPassOutputState {};
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
 ConvolutionEngine::~ConvolutionEngine() = default;
@@ -118,10 +124,13 @@ float ConvolutionEngine::getSlotLevel (std::size_t index) const noexcept
         ? slots[index]->outputLevel.load (std::memory_order_acquire) : 0.0f;
 }
 
-void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan, bool invertPhase) noexcept
+void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double delayMs, float pan, bool invertPhase, float volumeGain, float lowPassHz, float highPassHz) noexcept
 {
     if (index >= slots.size()) return;
     slots[index]->spatialDelay.setGain (gain);
+    slots[index]->targetVolume.store (juce::jlimit (0.0f, 4.0f, std::isfinite (volumeGain) ? volumeGain : 1.0f), std::memory_order_release);
+    slots[index]->targetLowPassHz.store (juce::jlimit (500.0f, 20000.0f, std::isfinite (lowPassHz) ? lowPassHz : 20000.0f), std::memory_order_release);
+    slots[index]->targetHighPassHz.store (juce::jlimit (20.0f, 2000.0f, std::isfinite (highPassHz) ? highPassHz : 20.0f), std::memory_order_release);
     slots[index]->spatialDelay.setDelayMs (delayMs);
     slots[index]->invertPhase.store (invertPhase, std::memory_order_release);
     slots[index]->targetPan.store (juce::jlimit (-1.0f, 1.0f, std::isfinite (pan) ? pan : 0.0f),
@@ -165,7 +174,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         juce::dsp::ProcessContextReplacing<float> context (activeBlock);
         slot->convolver.process (context);
         slot->spatialDelay.process (slot->work, samples);
-        auto* const* source = slot->work.getArrayOfReadPointers();
+        auto* const* source = slot->work.getArrayOfWritePointers();
         auto* const* destination = wetAccumulator.getArrayOfWritePointers();
         auto weight = slot->currentWeight;
         auto pan = slot->currentPan;
@@ -176,6 +185,9 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         int levelSamples = 0;
         for (int s = 0; s < samples; ++s) {
             phase += (phaseTarget - phase) * static_cast<float> (smoothingCoefficient);
+            volume += (volumeTarget - volume) * static_cast<float> (smoothingCoefficient);
+            lowPassHz += (lowPassTarget - lowPassHz) * static_cast<float> (smoothingCoefficient);
+            highPassHz += (highPassTarget - highPassHz) * static_cast<float> (smoothingCoefficient);
             weight += (target - weight) * static_cast<float> (smoothingCoefficient);
             pan += (panTarget - pan) * static_cast<float> (smoothingCoefficient);
             const auto panGains = channels > 1 ? stereoBalanceGains (pan)
@@ -183,7 +195,7 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             for (int ch = 0; ch < channels; ++ch)
             {
                 const auto channelPan = ch == 0 ? panGains[0] : panGains[1];
-                const auto contribution = source[ch][s] * channelPan * weight * phase;
+                const auto contribution = source[ch][s] * channelPan * weight * phase * volume;
                 destination[ch][s] += contribution;
                 levelEnergy += static_cast<double> (contribution) * contribution;
                 ++levelSamples;
@@ -202,6 +214,9 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         slot->currentWeight = weight;
         slot->currentPan = std::abs (panTarget - pan) < 1.0e-5f ? panTarget : pan;
         slot->currentPhase = std::abs (phaseTarget - phase) < 1.0e-5f ? phaseTarget : phase;
+        slot->currentVolume = volume;
+        slot->currentLowPassHz = lowPassHz;
+        slot->currentHighPassHz = highPassHz;
     }
     auto wet = currentWet;
     const auto wetTarget = targetWet.load (std::memory_order_acquire);
