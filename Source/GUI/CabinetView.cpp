@@ -155,9 +155,10 @@ void CabinetView::paint (juce::Graphics& g)
         const auto selected = selectedSlot == i;
         const auto solo = slotSolo[index];
         const auto isMuted = slotMute[index];
-        const auto pointColour = isMuted ? juce::Colour (0xffef6262)
-            : (solo ? juce::Colour (0xffffd36e)
-                    : (selected ? goldBright : juce::Colour (0xffc9d2dc)));
+        const auto pointColour = slotPhaseInverted[index] ? juce::Colour (0xffbd8cff)
+            : (isMuted ? juce::Colour (0xffef6262)
+                : (solo ? juce::Colour (0xffffd36e)
+                        : (selected ? goldBright : juce::Colour (0xffc9d2dc))));
         const auto glowA = 10.0f + 17.0f * std::sqrt (weightA);
         if (weightA > 0.001f)
         {
