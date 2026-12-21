@@ -154,8 +154,8 @@ void CabinetView::paint (juce::Graphics& g)
         const auto weightA = juce::jlimit (0.0f, 1.0f, slotWeights[0][index]);
         const auto selected = selectedSlot == i;
         const auto solo = slotSolo[index];
-        const auto muted = slotMute[index];
-        const auto pointColour = muted ? juce::Colour (0xffef6262)
+        const auto isMuted = slotMute[index];
+        const auto pointColour = isMuted ? juce::Colour (0xffef6262)
             : (solo ? juce::Colour (0xffffd36e)
                     : (selected ? goldBright : juce::Colour (0xffc9d2dc)));
         const auto glowA = 10.0f + 17.0f * std::sqrt (weightA);
@@ -195,7 +195,7 @@ void CabinetView::paint (juce::Graphics& g)
             const juce::Point<float> outward { std::cos (angle), std::sin (angle) };
             const auto labelText = slotNames[index].fromLastOccurrenceOf ("/", false, false);
             const auto width = juce::jlimit (76.0f, 154.0f,
-                g.getCurrentFont().getStringWidthFloat (labelText) + 18.0f);
+                static_cast<float> (g.getCurrentFont().getStringWidth (labelText)) + 18.0f);
             const auto radialHalfExtent = std::abs (outward.x) * width * 0.5f
                 + std::abs (outward.y) * 10.0f;
             const auto labelCentre = point + outward * (radialHalfExtent + 7.0f);
