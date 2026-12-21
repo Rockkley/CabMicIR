@@ -26,13 +26,13 @@ public:
     void setSlotName (int slot, const juce::String& name);
     void setSlotWeight (int slot, float weight, int microphoneIndex = 0);
     void setSlotAngle (int slot, float angleDegrees);
-    void setSlotState (int slot, bool solo, bool mute);
+    void setSlotState (int slot, bool solo, bool mute, bool phaseInverted = false);
     void setSlotDistanceInfo (int slot, int microphoneIndex, float gainDb, float delayMs);
     void setSelectedSlot (int slot);
     void setNamesVisible (bool visible);
     void setLevelsVisible (bool visible);
     void setSlotLevel (int slot, float level);
-    void setLevelAnimationPhase (float phase);
+    void setLevelAnimationPhase (float phase);\n    void advanceViewModeAnimations();
 
 private:
     juce::Point<float> fieldCentre() const;
@@ -51,7 +51,7 @@ private:
     std::array<std::array<float, 8>, 2> slotDelayMs {};
     std::array<float, 8> slotAngles {};
     std::array<bool, 8> slotSolo {};
-    std::array<bool, 8> slotMute {};
+    std::array<bool, 8> slotMute {};\n    std::array<bool, 8> slotPhaseInverted {};
     std::array<float, 8> slotLevels {};
     bool namesVisible = false;
     bool levelsVisible = false;
