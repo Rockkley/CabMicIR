@@ -105,6 +105,44 @@ void CabinetView::paint (juce::Graphics& g)
     g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE THE MICROPHONE INSIDE THE FIELD",
                 4, getHeight() - 22, getWidth() - 8, 16, juce::Justification::centred);
 
+
+    // Per-IR meters are post-convolution and post-spatial-delay. Highlights travel IR -> MIC.
+    if (levelsVisible)
+    {
+        const auto mic = micPoint (0);
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto index = static_cast<std::size_t> (i);
+            if (slotNames[index] == "Empty") continue;
+            const auto start = slotPoint (i);
+            const auto level = juce::jlimit (0.0f, 1.0f, slotLevels[index]);
+            auto meterColour = juce::Colour (0xff42d58a).interpolatedWith (
+                juce::Colour (0xffffd15c), juce::jlimit (0.0f, 1.0f, (level - 0.55f) / 0.30f));
+            if (level > 0.85f)
+                meterColour = juce::Colour (0xffffd15c).interpolatedWith (
+                    juce::Colour (0xffff5d62), juce::jlimit (0.0f, 1.0f, (level - 0.85f) / 0.15f));
+            g.setColour (meterColour.withAlpha (0.18f + 0.30f * level));
+            g.drawLine (start.x, start.y, mic.x, mic.y, 5.0f);
+            constexpr int segments = 28;
+            for (int segment = 0; segment < segments; ++segment)
+            {
+                const auto t0 = static_cast<float> (segment) / static_cast<float> (segments);
+                const auto t1 = static_cast<float> (segment + 1) / static_cast<float> (segments);
+                const auto mid = (t0 + t1) * 0.5f;
+                const auto travel = std::fmod (levelAnimationPhase + mid * 1.35f, 1.0f);
+                const auto pulseDistance = std::min (travel, 1.0f - travel);
+                const auto pulse = std::max (0.0f, 1.0f - pulseDistance * 7.0f);
+                const auto brightness = 0.22f + level * 0.35f + pulse * (0.25f + level * 0.75f);
+                const auto colour = meterColour.interpolatedWith (juce::Colours::white,
+                    juce::jlimit (0.0f, 0.92f, brightness));
+                const auto p0 = start + (mic - start) * t0;
+                const auto p1 = start + (mic - start) * t1;
+                g.setColour (colour.withAlpha (0.30f + 0.70f * level));
+                g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.2f + level * 1.2f);
+            }
+        }
+    }
+
     // Draw only occupied IR positions. Each point's halo shows its current blend share.
     for (int i = 0; i < 8; ++i)
     {
@@ -144,6 +182,35 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
                     juce::Justification::centred);
     }
+    // Persistent IR names remain outside the circular field and follow their anchors.
+    if (namesVisible)
+    {
+        g.setFont (juce::Font (10.0f, juce::Font::bold));
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto index = static_cast<std::size_t> (i);
+            if (slotNames[index] == "Empty") continue;
+            const auto point = slotPoint (i);
+            const auto angle = slotAngles[index] * pi / 180.0f;
+            const juce::Point<float> outward { std::cos (angle), std::sin (angle) };
+            const auto labelText = slotNames[index].fromLastOccurrenceOf ("/", false, false);
+            const auto width = juce::jlimit (76.0f, 154.0f,
+                g.getCurrentFont().getStringWidthFloat (labelText) + 18.0f);
+            auto x = outward.x >= 0.0f ? point.x + 13.0f : point.x - width - 13.0f;
+            auto y = point.y - 10.0f + outward.y * 7.0f;
+            x = juce::jlimit (3.0f, std::max (3.0f, static_cast<float> (getWidth()) - width - 3.0f), x);
+            y = juce::jlimit (27.0f, std::max (27.0f, static_cast<float> (getHeight()) - 28.0f), y);
+            const juce::Rectangle<float> labelBounds (x, y, width, 20.0f);
+            g.setColour (juce::Colour (0xe51b222a));
+            g.fillRoundedRectangle (labelBounds, 5.0f);
+            g.setColour (gold.withAlpha (0.82f));
+            g.drawRoundedRectangle (labelBounds, 5.0f, 0.9f);
+            g.setColour (text);
+            g.drawFittedText (labelText, labelBounds.reduced (6.0f, 1.0f).toNearestInt(),
+                              juce::Justification::centred, 1, 0.78f);
+        }
+    }
+
 
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
@@ -306,6 +373,32 @@ void CabinetView::setSelectedSlot (int slot)
 {
     selectedSlot = slot >= 0 && slot < 8 ? slot : -1;
     repaint();
+}
+
+
+void CabinetView::setNamesVisible (bool visible)
+{
+    namesVisible = visible;
+    repaint();
+}
+
+void CabinetView::setLevelsVisible (bool visible)
+{
+    levelsVisible = visible;
+    repaint();
+}
+
+void CabinetView::setSlotLevel (int slot, float level)
+{
+    if (slot < 0 || slot >= 8) return;
+    slotLevels[static_cast<std::size_t> (slot)] =
+        std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+}
+
+void CabinetView::setLevelAnimationPhase (float phase)
+{
+    levelAnimationPhase = std::isfinite (phase) ? std::fmod (phase + 1.0f, 1.0f) : 0.0f;
+    if (levelsVisible) repaint();
 }
 
 void CabinetView::mouseDown (const juce::MouseEvent& event)
