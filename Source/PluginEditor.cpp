@@ -80,7 +80,7 @@ public:
         g.setColour (colour);
         auto b = button.getLocalBounds().toFloat().reduced (5.0f);
 
-        if (id == "randomize" || id == "evenly" || id == "distanceGain" || id == "distanceDelay")
+        if (id == "randomize" || id == "evenly" || id == "distanceGain" || id == "distanceDelay" || id == "names" || id == "levels")
         {
             auto iconArea = b.removeFromTop (b.getHeight() * 0.58f);
             const auto cx = iconArea.getCentreX(), cy = iconArea.getCentreY();
@@ -90,6 +90,22 @@ public:
             else if (id == "evenly")
                 for (int i = -2; i <= 2; ++i)
                     g.fillRoundedRectangle (cx + static_cast<float> (i) * 5.0f - 1.2f, cy - 7.0f, 2.4f, 14.0f, 1.0f);
+            else if (id == "names")
+            {
+                juce::Path eye;
+                eye.startNewSubPath (cx - 11.0f, cy);
+                eye.quadraticTo (cx, cy - 11.0f, cx + 11.0f, cy);
+                eye.quadraticTo (cx, cy + 11.0f, cx - 11.0f, cy);
+                g.strokePath (eye, juce::PathStrokeType (2.0f));
+                g.fillEllipse (cx - 3.0f, cy - 3.0f, 6.0f, 6.0f);
+            }
+            else if (id == "levels")
+            {
+                g.drawLine (cx - 11.0f, cy + 9.0f, cx + 11.0f, cy + 9.0f, 1.6f);
+                g.fillRoundedRectangle (cx - 9.0f, cy + 1.0f, 4.0f, 8.0f, 1.0f);
+                g.fillRoundedRectangle (cx - 2.0f, cy - 5.0f, 4.0f, 14.0f, 1.0f);
+                g.fillRoundedRectangle (cx + 5.0f, cy - 11.0f, 4.0f, 20.0f, 1.0f);
+            }
             else if (id == "distanceGain")
             {
                 g.drawLine (cx - 10, cy + 7, cx - 10, cy - 7, 1.8f);
@@ -129,7 +145,9 @@ public:
             else
             {
                 g.setFont (juce::Font (10.0f, juce::Font::bold));
-                g.drawFittedText (id == "randomize" ? "Randomize" : "Evenly Space", b.toNearestInt(), juce::Justification::centred, 1);
+                const auto caption = id == "randomize" ? "Randomize"
+                        : (id == "evenly" ? "Evenly Space" : (id == "names" ? "Names" : "Levels"));
+                g.drawFittedText (caption, b.toNearestInt(), juce::Justification::centred, 1);
             }
             return;
         }
@@ -299,6 +317,27 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         processor.parameters, "distanceGainEnabled", distanceGainButton);
     distanceModeAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "distanceDelayEnabled", distanceDelayButton);
+
+    namesButton.setButtonText ({});
+    namesButton.setComponentID ("names");
+    namesButton.setLookAndFeel (&iconButtonLookAndFeel);
+    namesButton.setClickingTogglesState (true);
+    namesButton.setTooltip ("Show or hide IR file names around the speaker field");
+    namesButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    namesButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    namesButton.onClick = [this] { cabinetView.setNamesVisible (namesButton.getToggleState()); };
+    addAndMakeVisible (namesButton);
+
+    levelsButton.setButtonText ({});
+    levelsButton.setComponentID ("levels");
+    levelsButton.setLookAndFeel (&iconButtonLookAndFeel);
+    levelsButton.setClickingTogglesState (true);
+    levelsButton.setTooltip ("Show real-time output level from each IR point to the microphone");
+    levelsButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    levelsButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    levelsButton.onClick = [this] { cabinetView.setLevelsVisible (levelsButton.getToggleState()); };
+    addAndMakeVisible (levelsButton);
+
 
     for (int i = 0; i < slotCount; ++i)
     {
@@ -482,6 +521,12 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     if (positionChanged)
         cabinetView.repaint();
 
+    // Poll independent post-processing IR meters; UI reads atomics only.
+    for (int slot = 0; slot < slotCount; ++slot)
+        cabinetView.setSlotLevel (slot, audioProcessor.getIRSlotLevel (slot));
+    levelAnimationPhase = std::fmod (levelAnimationPhase + 0.035f, 1.0f);
+    cabinetView.setLevelAnimationPhase (levelAnimationPhase);
+
     // Also refresh mute/solo states and the per-IR readout while audio is running.
     applyPositionBlend();
 }
@@ -555,6 +600,10 @@ void CabMicIRAudioProcessorEditor::resized()
     auto outputGroup = globalRow.removeFromLeft (190);
     outputLabel.setBounds (outputGroup.removeFromTop (20));
     outputSlider.setBounds (outputGroup.reduced (18, 0));
+
+    auto viewModes = globalRow.removeFromLeft (156).reduced (2, 17);
+    namesButton.setBounds (viewModes.removeFromLeft (viewModes.getWidth() / 2).reduced (2, 0));
+    levelsButton.setBounds (viewModes.reduced (2, 0));
 
     auto addRow = rightPanel.removeFromBottom (40).reduced (1, 3);
     addIRButton.setBounds (addRow);
