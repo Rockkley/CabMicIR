@@ -55,8 +55,10 @@ private:
     std::array<bool, 8> slotMute {};
     std::array<bool, 8> slotPhaseInverted {};
     std::array<float, 8> slotLevels {};
-    bool namesVisible = false;
-    bool levelsVisible = false;
+    bool namesVisible = true;
+    bool levelsVisible = true;
+    float namesOpacity = 1.0f, levelsOpacity = 1.0f;
+    float namesTargetOpacity = 1.0f, levelsTargetOpacity = 1.0f;
     float levelAnimationPhase = 0.0f;
     int hoveredSlot = -1;
     juce::Point<float> hoverPosition;
