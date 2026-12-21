@@ -153,7 +153,7 @@ void CabinetView::paint (juce::Graphics& g)
     {
         const auto mic = micPoint (microphoneIndex);
         g.setColour (juce::Colours::black.withAlpha (0.35f));
-        g.fillEllipse (mic.x - 23.0f, mic.y + 36.0f, 46.0f, 10.0f);
+        g.fillEllipse (mic.x - 23.0f, mic.y + 45.0f, 46.0f, 10.0f);
         drawMicrophone (g, mic, microphoneIndex);
     }
 
