@@ -58,6 +58,7 @@ public:
     void setMicIRFileAngles (int microphoneIndex, const std::vector<float>& angles);
     std::vector<float> getMicIRFileAngles (int microphoneIndex) const;
     void setMicIRSlotIndices (int microphoneIndex, const std::vector<int>& slotIndices);
+    float getIRSlotLevel (int slot) const noexcept;
 
     juce::AudioProcessorValueTreeState parameters;
 
@@ -108,6 +109,7 @@ private:
     std::array<std::atomic<float>*, 8> irSlotMuteParameters {};
     std::array<std::atomic<float>*, 8> irSlotPanParameters {};
     std::array<std::atomic<float>*, 8> irSlotPhaseParameters {};
+    std::array<std::atomic<float>, 8> irSlotLevels {};
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> dryWetSmoother;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGainSmoother;
