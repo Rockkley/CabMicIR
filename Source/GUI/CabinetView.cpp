@@ -139,14 +139,11 @@ void CabinetView::paint (juce::Graphics& g)
         const auto label = juce::String (i + 1);
         g.drawText (label, juce::Rectangle<float> (point.x - 12.0f, point.y - 27.0f, 24.0f, 14.0f),
                     juce::Justification::centred);
-        if (weight > 0.005f)
-        {
-            g.setFont (juce::Font (8.5f, juce::Font::bold));
-            g.setColour (goldBright);
-            g.drawText (juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
-                        juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
-                        juce::Justification::centred);
-        }
+        g.setFont (juce::Font (8.5f, juce::Font::bold));
+        g.setColour (goldBright);
+        g.drawText (juce::String (juce::roundToInt (weightA * 100.0f)) + "%",
+                    juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
+                    juce::Justification::centred);
     }
 
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
