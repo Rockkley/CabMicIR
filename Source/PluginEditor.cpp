@@ -465,7 +465,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             slotParameterPrefix + "VolumeDb", slotParameterPrefix + "LowPassHz", slotParameterPrefix + "HighPassHz"
         };
         const std::array<juce::String, 3> perIRTips {
-            "IR volume: -24 to +12 dB", "IR low-pass cutoff: 500 Hz to 20 kHz", "IR high-pass cutoff: 20 Hz to 2 kHz"
+            "IR volume: -24 to +12 dB", "IR low-pass cutoff: 500 Hz to 20 kHz", "IR high-pass cutoff: Off to 2 kHz"
         };
         for (std::size_t control = 0; control < perIRSliders.size(); ++control)
         {
@@ -492,7 +492,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotLowPassSliders[index].setTextValueSuffix (" Hz");
         slotLowPassAttachments[index] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
             processor.parameters, perIRIds[1], slotLowPassSliders[index]);
-        slotHighPassSliders[index].setRange (20.0, 2000.0, 1.0);
+        slotHighPassSliders[index].setRange (0.0, 2000.0, 1.0);
         slotHighPassSliders[index].setSkewFactorFromMidPoint (200.0);
         slotHighPassSliders[index].setTextValueSuffix (" Hz");
         slotHighPassAttachments[index] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
