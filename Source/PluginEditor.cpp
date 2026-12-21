@@ -581,7 +581,8 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     // Poll independent post-processing IR meters; UI reads atomics only.
     for (int slot = 0; slot < slotCount; ++slot)
         cabinetView.setSlotLevel (slot, audioProcessor.getIRSlotLevel (slot));
-    levelAnimationPhase = std::fmod (levelAnimationPhase + 0.035f, 1.0f);\n    cabinetView.advanceViewModeAnimations();
+    levelAnimationPhase = std::fmod (levelAnimationPhase + 0.035f, 1.0f);
+    cabinetView.advanceViewModeAnimations();
     cabinetView.setLevelAnimationPhase (levelAnimationPhase);
 
     // Also refresh mute/solo states and the per-IR readout while audio is running.
