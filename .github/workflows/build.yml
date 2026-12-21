@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Radial.vst3" 2>&1)
+          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Solo.vst3" 2>&1)
           status=$?
           set -e
           printf '%s\n' "$output"
@@ -108,7 +108,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Radial.vst3"
+          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Solo.vst3"
 
       - name: Upload plugin artifacts
         uses: actions/upload-artifact@v6
