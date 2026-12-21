@@ -56,9 +56,11 @@ public:
                                const juce::Colour&, bool highlighted, bool down) override
     {
         auto bounds = button.getLocalBounds().toFloat().reduced (1.5f);
-        auto fill = button.getToggleState() ? juce::Colour (0xff8a6738)
-                                           : juce::Colour (0xff29333d);
-        if (button.getComponentID() == "delete") fill = juce::Colour (0xff493039);
+        const auto id = button.getComponentID();
+        auto fill = button.getToggleState() ? juce::Colour (0xff8a6738) : juce::Colour (0xff29333d);
+        if (id == "solo" && button.getToggleState()) fill = juce::Colour (0xffa98532);
+        if (id == "mute" && button.getToggleState()) fill = juce::Colour (0xffa83e43);
+        if (id == "delete") fill = juce::Colour (0xff493039);
         if (down) fill = fill.brighter (0.18f);
         else if (highlighted) fill = fill.brighter (0.10f);
         g.setColour (fill);
@@ -78,25 +80,52 @@ public:
         g.setColour (colour);
         auto b = button.getLocalBounds().toFloat().reduced (5.0f);
 
-        if (id == "randomize" || id == "evenly")
+        if (id == "randomize" || id == "evenly" || id == "distanceGain" || id == "distanceDelay")
         {
-            auto iconArea = b.removeFromTop (b.getHeight() * 0.62f);
-            const auto cx = iconArea.getCentreX();
-            const auto cy = iconArea.getCentreY();
+            auto iconArea = b.removeFromTop (b.getHeight() * 0.58f);
+            const auto cx = iconArea.getCentreX(), cy = iconArea.getCentreY();
             if (id == "randomize")
-            {
                 for (const auto p : { juce::Point<float>{-8,-4}, {-1,5}, {7,-6}, {8,6}, {-7,7} })
                     g.fillEllipse (cx + p.x - 2.0f, cy + p.y - 2.0f, 4.0f, 4.0f);
+            else if (id == "evenly")
+                for (int i = -2; i <= 2; ++i)
+                    g.fillRoundedRectangle (cx + static_cast<float> (i) * 5.0f - 1.2f, cy - 7.0f, 2.4f, 14.0f, 1.0f);
+            else if (id == "distanceGain")
+            {
+                g.drawLine (cx - 10, cy + 7, cx - 10, cy - 7, 1.8f);
+                g.drawLine (cx - 10, cy + 7, cx + 10, cy + 7, 1.8f);
+                juce::Path curve; curve.startNewSubPath (cx - 7, cy + 3);
+                curve.cubicTo (cx - 2, cy + 2, cx + 1, cy - 7, cx + 8, cy - 8);
+                g.strokePath (curve, juce::PathStrokeType (2.0f));
+                g.fillEllipse (cx + 5, cy - 11, 6, 6);
             }
             else
             {
-                for (int i = -2; i <= 2; ++i)
-                    g.fillRoundedRectangle (cx + static_cast<float>(i) * 5.0f - 1.2f,
-                                            cy - 7.0f, 2.4f, 14.0f, 1.0f);
+                g.drawLine (cx - 10, cy, cx + 10, cy, 1.8f);
+                g.drawLine (cx - 10, cy - 5, cx - 10, cy + 5, 1.8f);
+                g.drawLine (cx + 10, cy - 5, cx + 10, cy + 5, 1.8f);
+                g.drawLine (cx - 6, cy - 8, cx - 2, cy - 8, 1.8f);
+                g.drawLine (cx + 2, cy + 8, cx + 6, cy + 8, 1.8f);
             }
-            g.setFont (juce::Font (10.0f, juce::Font::bold));
-            g.drawFittedText (id == "randomize" ? "Randomize" : "Evenly Space",
-                              b.toNearestInt(), juce::Justification::centred, 1);
+            if (id == "distanceGain" || id == "distanceDelay")
+            {
+                auto textArea = b.toNearestInt();
+                g.setFont (juce::Font (9.5f, juce::Font::bold));
+                auto leftText = textArea.removeFromLeft (textArea.getWidth() / 2 - 5);
+                auto rightText = textArea.removeFromRight (textArea.getWidth() / 2 - 5);
+                g.drawFittedText ("Distance", leftText, juce::Justification::centred, 1);
+                g.drawFittedText (id == "distanceGain" ? "Gain" : "Delay", rightText, juce::Justification::centred, 1);
+                const auto midY = static_cast<float> (textArea.getCentreY());
+                const auto x1 = static_cast<float> (textArea.getX() + 1), x2 = static_cast<float> (textArea.getRight() - 2);
+                g.drawLine (x1, midY, x2, midY, 1.4f);
+                g.drawLine (x2 - 4, midY - 3, x2, midY, 1.4f);
+                g.drawLine (x2 - 4, midY + 3, x2, midY, 1.4f);
+            }
+            else
+            {
+                g.setFont (juce::Font (10.0f, juce::Font::bold));
+                g.drawFittedText (id == "randomize" ? "Randomize" : "Evenly Space", b.toNearestInt(), juce::Justification::centred, 1);
+            }
             return;
         }
 
@@ -105,27 +134,17 @@ public:
         const auto stroke = 2.0f;
         if (id == "phase")
         {
-            g.drawEllipse (cx - 7, cy - 7, 14, 14, stroke);
-            g.drawLine (cx - 5, cy + 5, cx + 5, cy - 5, stroke);
+            juce::Path wave; wave.startNewSubPath (cx - 10, cy);
+            wave.cubicTo (cx - 7, cy - 8, cx - 3, cy - 8, cx, cy);
+            wave.cubicTo (cx + 3, cy + 8, cx + 7, cy + 8, cx + 10, cy);
+            g.strokePath (wave, juce::PathStrokeType (2.0f));
+            g.drawLine (cx - 10, cy + 10, cx + 10, cy + 10, 1.2f);
         }
-        else if (id == "solo")
+        else if (id == "solo" || id == "mute")
         {
-            g.drawEllipse (cx - 7, cy - 7, 14, 14, stroke);
-            g.fillEllipse (cx - 2.5f, cy - 2.5f, 5, 5);
-        }
-        else if (id == "mute")
-        {
-            juce::Path speaker;
-            speaker.startNewSubPath (cx - 8, cy - 3);
-            speaker.lineTo (cx - 4, cy - 3);
-            speaker.lineTo (cx + 1, cy - 7);
-            speaker.lineTo (cx + 1, cy + 7);
-            speaker.lineTo (cx - 4, cy + 3);
-            speaker.lineTo (cx - 8, cy + 3);
-            speaker.closeSubPath();
-            g.fillPath (speaker);
-            g.drawLine (cx + 4, cy - 5, cx + 9, cy + 5, stroke);
-            g.drawLine (cx + 9, cy - 5, cx + 4, cy + 5, stroke);
+            g.setFont (juce::Font (16.0f, juce::Font::bold));
+            g.setColour (active ? juce::Colours::white : colour);
+            g.drawText (id == "solo" ? "S" : "M", button.getLocalBounds(), juce::Justification::centred);
         }
         else if (id == "delete")
         {
@@ -463,13 +482,14 @@ void CabMicIRAudioProcessorEditor::addSlider (juce::Slider& slider, juce::Label&
     label.setFont (juce::Font (11.5f));
     addAndMakeVisible (label);
 
-    slider.setSliderStyle (juce::Slider::LinearHorizontal);
+    slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
     slider.setMouseDragSensitivity (180);
     slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff222a32));
     slider.setColour (juce::Slider::trackColourId, juce::Colour (0xffbd8c4e));
     slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colour (0xff39434d));
-    slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+    slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 66, 18);
     slider.setColour (juce::Slider::trackColourId, accent);
     slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
     slider.setColour (juce::Slider::textBoxTextColourId, foreground);
@@ -488,7 +508,7 @@ void CabMicIRAudioProcessorEditor::resized()
     auto header = area.removeFromTop (48);
     titleLabel.setBounds (header.removeFromLeft (230));
 
-    auto footer = area.removeFromBottom (76);
+    auto footer = area.removeFromBottom (112);
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
@@ -499,7 +519,7 @@ void CabMicIRAudioProcessorEditor::resized()
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
     evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
 
-    auto distanceModeRow = rightPanel.removeFromTop (42).reduced (1, 3);
+    auto distanceModeRow = rightPanel.removeFromTop (58).reduced (1, 3);
     distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
     distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
@@ -517,11 +537,13 @@ void CabMicIRAudioProcessorEditor::resized()
         slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
     }
 
-    auto globalRow = footer.reduced (0, 8);
-    wetLabel.setBounds (globalRow.removeFromLeft (72));
-    wetSlider.setBounds (globalRow.removeFromLeft (330).reduced (2, 2));
-    outputLabel.setBounds (globalRow.removeFromLeft (112));
-    outputSlider.setBounds (globalRow.removeFromLeft (260).reduced (2, 2));
+    auto globalRow = footer.reduced (0, 2);
+    auto wetGroup = globalRow.removeFromLeft (190);
+    wetLabel.setBounds (wetGroup.removeFromTop (20));
+    wetSlider.setBounds (wetGroup.reduced (18, 0));
+    auto outputGroup = globalRow.removeFromLeft (190);
+    outputLabel.setBounds (outputGroup.removeFromTop (20));
+    outputSlider.setBounds (outputGroup.reduced (18, 0));
 
     auto addRow = rightPanel.removeFromBottom (40).reduced (1, 3);
     addIRButton.setBounds (addRow);
