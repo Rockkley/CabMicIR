@@ -674,7 +674,7 @@ void CabMicIRAudioProcessorEditor::resized()
     namesButton.setBounds (viewModes.removeFromLeft (viewModes.getWidth() / 2).reduced (2, 0));
     levelsButton.setBounds (viewModes.reduced (2, 0));
 
-    auto addRow = rightPanel.removeFromBottom (34).reduced (1, 2);
+    auto addRow = rightPanel.removeFromBottom (30).reduced (1, 1);
     addIRButton.setBounds (addRow);
 
 }
