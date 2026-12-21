@@ -41,7 +41,7 @@ public:
     static std::array<Result, maximumIRs> calculate (
         Point microphone, const std::array<IRControl, maximumIRs>& impulses,
         const Settings& settings) noexcept;
-    /** Equal normalized weights for audible loaded IRs; distance affects only Result::gain/delayMs. */
+    /** Normalized audible shares weighted by linear gain and inverse delay (shorter delays contribute more). */
     static std::array<float, maximumIRs> equalAudibleWeights (
         const std::array<IRControl, maximumIRs>& impulses,
         const std::array<Result, maximumIRs>& results) noexcept;
