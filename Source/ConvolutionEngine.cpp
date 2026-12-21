@@ -15,9 +15,9 @@ struct ConvolutionEngine::Slot {
     std::atomic<float> outputLevel { 0.0f };
     std::atomic<float> targetVolume { 1.0f };
     std::atomic<float> targetLowPassHz { 20000.0f };
-    std::atomic<float> targetHighPassHz { 20.0f };
+    std::atomic<float> targetHighPassHz { 0.0f };
     float currentVolume = 1.0f;
-    float currentLowPassHz = 20000.0f, currentHighPassHz = 20.0f;
+    float currentLowPassHz = 20000.0f, currentHighPassHz = 0.0f;
     std::array<float, 2> lowPassState {}, highPassInputState {}, highPassOutputState {};
 };
 ConvolutionEngine::ConvolutionEngine() { for (auto& slot : slots) slot = std::make_unique<Slot>(); }
@@ -38,9 +38,9 @@ void ConvolutionEngine::prepare (double sampleRate, int maximumBlockSize, int ch
         slot->convolver.reset(); slot->spatialDelay.reset(); slot->outputLevel.store (0.0f, std::memory_order_release); slot->currentWeight = 0.0f;
         slot->targetPan.store (0.0f, std::memory_order_relaxed);
         slot->currentPan = 0.0f;
-        slot->currentPhase = 1.0f; slot->currentVolume = 1.0f; slot->currentLowPassHz = 20000.0f; slot->currentHighPassHz = 20.0f;
+        slot->currentPhase = 1.0f; slot->currentVolume = 1.0f; slot->currentLowPassHz = 20000.0f; slot->currentHighPassHz = 0.0f;
         slot->lowPassState = {}; slot->highPassInputState = {}; slot->highPassOutputState = {};
-        slot->targetVolume.store (1.0f, std::memory_order_relaxed); slot->targetLowPassHz.store (20000.0f, std::memory_order_relaxed); slot->targetHighPassHz.store (20.0f, std::memory_order_relaxed);
+        slot->targetVolume.store (1.0f, std::memory_order_relaxed); slot->targetLowPassHz.store (20000.0f, std::memory_order_relaxed); slot->targetHighPassHz.store (0.0f, std::memory_order_relaxed);
         slot->targetWeight.store (0.0f, std::memory_order_relaxed);
     }
     currentWet = targetWet.load (std::memory_order_relaxed);
@@ -132,7 +132,7 @@ void ConvolutionEngine::setTargetSlotMix (std::size_t index, float gain, double 
     slots[index]->spatialDelay.setGain (gain);
     slots[index]->targetVolume.store (juce::jlimit (0.0f, 4.0f, std::isfinite (volumeGain) ? volumeGain : 1.0f), std::memory_order_release);
     slots[index]->targetLowPassHz.store (juce::jlimit (500.0f, 20000.0f, std::isfinite (lowPassHz) ? lowPassHz : 20000.0f), std::memory_order_release);
-    slots[index]->targetHighPassHz.store (juce::jlimit (20.0f, 2000.0f, std::isfinite (highPassHz) ? highPassHz : 20.0f), std::memory_order_release);
+    slots[index]->targetHighPassHz.store (juce::jlimit (0.0f, 2000.0f, std::isfinite (highPassHz) ? highPassHz : 0.0f), std::memory_order_release);
     slots[index]->spatialDelay.setDelayMs (delayMs);
     slots[index]->invertPhase.store (invertPhase, std::memory_order_release);
     slots[index]->targetPan.store (juce::jlimit (-1.0f, 1.0f, std::isfinite (pan) ? pan : 0.0f),
@@ -203,14 +203,14 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
             const auto lpAlpha = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi
                 * juce::jlimit (500.0f, 20000.0f, lowPassHz) / static_cast<float> (currentSampleRate));
             const auto hpAlpha = std::exp (-2.0f * juce::MathConstants<float>::pi
-                * juce::jlimit (20.0f, 2000.0f, highPassHz) / static_cast<float> (currentSampleRate));
+                * juce::jlimit (0.0f, 2000.0f, highPassHz) / static_cast<float> (currentSampleRate));
             for (int ch = 0; ch < channels; ++ch)
             {
                 auto sample = source[ch][s];
                 auto& lpState = slot->lowPassState[static_cast<std::size_t> (ch)];
                 auto& hpInput = slot->highPassInputState[static_cast<std::size_t> (ch)];
                 auto& hpOutput = slot->highPassOutputState[static_cast<std::size_t> (ch)];
-                const auto highPassed = hpAlpha * (hpOutput + sample - hpInput);
+                const auto highPassed = highPassHz <= 0.5f ? sample : hpAlpha * (hpOutput + sample - hpInput);
                 hpInput = sample;
                 hpOutput = highPassed;
                 lpState += lpAlpha * (highPassed - lpState);
