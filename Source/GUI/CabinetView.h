@@ -29,6 +29,10 @@ public:
     void setSlotState (int slot, bool solo, bool mute);
     void setSlotDistanceInfo (int slot, int microphoneIndex, float gainDb, float delayMs);
     void setSelectedSlot (int slot);
+    void setNamesVisible (bool visible);
+    void setLevelsVisible (bool visible);
+    void setSlotLevel (int slot, float level);
+    void setLevelAnimationPhase (float phase);
 
 private:
     juce::Point<float> fieldCentre() const;
@@ -48,6 +52,10 @@ private:
     std::array<float, 8> slotAngles {};
     std::array<bool, 8> slotSolo {};
     std::array<bool, 8> slotMute {};
+    std::array<float, 8> slotLevels {};
+    bool namesVisible = false;
+    bool levelsVisible = false;
+    float levelAnimationPhase = 0.0f;
     int hoveredSlot = -1;
     juce::Point<float> hoverPosition;
     int selectedSlot = -1;
