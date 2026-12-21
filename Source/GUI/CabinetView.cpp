@@ -129,7 +129,7 @@ void CabinetView::paint (juce::Graphics& g)
                 const auto t0 = static_cast<float> (segment) / static_cast<float> (segments);
                 const auto t1 = static_cast<float> (segment + 1) / static_cast<float> (segments);
                 const auto mid = (t0 + t1) * 0.5f;
-                const auto travel = std::fmod (levelAnimationPhase + mid * 1.35f, 1.0f);
+                const auto travel = std::fmod (1.0f - levelAnimationPhase + mid * 1.35f, 1.0f);
                 const auto pulseDistance = std::min (travel, 1.0f - travel);
                 const auto pulse = std::max (0.0f, 1.0f - pulseDistance * 7.0f);
                 const auto brightness = 0.22f + level * 0.35f + pulse * (0.25f + level * 0.75f);
