@@ -325,6 +325,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     namesButton.setTooltip ("Show or hide IR file names around the speaker field");
     namesButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     namesButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    namesButton.setToggleState (true, juce::dontSendNotification);
+    cabinetView.setNamesVisible (true);
     namesButton.onClick = [this] { cabinetView.setNamesVisible (namesButton.getToggleState()); };
     addAndMakeVisible (namesButton);
 
@@ -335,6 +337,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     levelsButton.setTooltip ("Show real-time output level from each IR point to the microphone");
     levelsButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     levelsButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+    levelsButton.setToggleState (true, juce::dontSendNotification);
+    cabinetView.setLevelsVisible (true);
     levelsButton.onClick = [this] { cabinetView.setLevelsVisible (levelsButton.getToggleState()); };
     addAndMakeVisible (levelsButton);
 
@@ -453,6 +457,49 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         slotPanAttachments[index] =
             std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
                 processor.parameters, slotParameterPrefix + "Pan", panSlider);
+
+        const std::array<juce::Slider*, 3> perIRSliders {
+            &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
+        };
+        const std::array<juce::String, 3> perIRIds {
+            slotParameterPrefix + "VolumeDb", slotParameterPrefix + "LowPassHz", slotParameterPrefix + "HighPassHz"
+        };
+        const std::array<juce::String, 3> perIRTips {
+            "IR volume: -24 to +12 dB", "IR low-pass cutoff: 500 Hz to 20 kHz", "IR high-pass cutoff: 20 Hz to 2 kHz"
+        };
+        for (std::size_t control = 0; control < perIRSliders.size(); ++control)
+        {
+            auto& slider = *perIRSliders[control];
+            slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
+                                        juce::MathConstants<float>::pi * 2.75f, true);
+            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 56, 13);
+            slider.setMouseDragSensitivity (180);
+            slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff222a32));
+            slider.setColour (juce::Slider::trackColourId, accent);
+            slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
+            slider.setColour (juce::Slider::textBoxTextColourId, foreground);
+            slider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colour (0xff252b32));
+            slider.setTooltip (perIRTips[control]);
+            addAndMakeVisible (slider);
+        }
+        slotVolumeSliders[index].setRange (-24.0, 12.0, 0.01);
+        slotVolumeSliders[index].setTextValueSuffix (" dB");
+        slotVolumeAttachments[index] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            processor.parameters, perIRIds[0], slotVolumeSliders[index]);
+        slotLowPassSliders[index].setRange (500.0, 20000.0, 1.0);
+        slotLowPassSliders[index].setSkewFactorFromMidPoint (5000.0);
+        slotLowPassSliders[index].setTextValueSuffix (" Hz");
+        slotLowPassAttachments[index] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            processor.parameters, perIRIds[1], slotLowPassSliders[index]);
+        slotHighPassSliders[index].setRange (20.0, 2000.0, 1.0);
+        slotHighPassSliders[index].setSkewFactorFromMidPoint (200.0);
+        slotHighPassSliders[index].setTextValueSuffix (" Hz");
+        slotHighPassAttachments[index] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+            processor.parameters, perIRIds[2], slotHighPassSliders[index]);
+        slotLabels[index].setColour (juce::Label::backgroundColourId, juce::Colour (0xff242c34));
+        slotLabels[index].setColour (juce::Label::textColourId, foreground);
+        slotLabels[index].setOpaque (true);
     }
 
     setResizable (true, true);
@@ -524,7 +571,7 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     // Poll independent post-processing IR meters; UI reads atomics only.
     for (int slot = 0; slot < slotCount; ++slot)
         cabinetView.setSlotLevel (slot, audioProcessor.getIRSlotLevel (slot));
-    levelAnimationPhase = std::fmod (levelAnimationPhase + 0.035f, 1.0f);
+    levelAnimationPhase = std::fmod (levelAnimationPhase + 0.035f, 1.0f);\n    cabinetView.advanceViewModeAnimations();
     cabinetView.setLevelAnimationPhase (levelAnimationPhase);
 
     // Also refresh mute/solo states and the per-IR readout while audio is running.
@@ -568,29 +615,33 @@ void CabMicIRAudioProcessorEditor::resized()
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
-    auto rightHeader = rightPanel.removeFromTop (34);
+    auto rightHeader = rightPanel.removeFromTop (30);
     slotHeading.setBounds (rightHeader);
 
-    auto distributionRow = rightPanel.removeFromTop (58).reduced (1, 3);
+    auto distributionRow = rightPanel.removeFromTop (50).reduced (1, 2);
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
     evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
 
-    auto distanceModeRow = rightPanel.removeFromTop (58).reduced (1, 3);
+    auto distanceModeRow = rightPanel.removeFromTop (50).reduced (1, 2);
     distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
     distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
     for (int i = 0; i < slotCount; ++i)
     {
-        auto row = rightPanel.removeFromTop (44).reduced (1, 3);
-        auto& solo = slotSoloButtons[static_cast<std::size_t> (i)];
-        auto& mute = slotMuteButtons[static_cast<std::size_t> (i)];
-        clearButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (26).reduced (1, 1));
-        slotPhaseButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (28).reduced (1, 1));
-        mute.setBounds (row.removeFromRight (28).reduced (1, 1));
-        solo.setBounds (row.removeFromRight (28).reduced (1, 1));
-        loadButtons[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (28).reduced (1, 1));
-        slotPanSliders[static_cast<std::size_t> (i)].setBounds (row.removeFromRight (122).reduced (2, 1));
-        slotLabels[static_cast<std::size_t> (i)].setBounds (row.reduced (3, 0));
+        const auto index = static_cast<std::size_t> (i);
+        auto titleRow = rightPanel.removeFromTop (32).reduced (1, 1);
+        clearButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
+        loadButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
+        slotMuteButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
+        slotSoloButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
+        slotPanSliders[index].setBounds (titleRow.removeFromRight (94).reduced (1, 1));
+        slotLabels[index].setBounds (titleRow.reduced (2, 0));
+
+        auto controlsRow = rightPanel.removeFromTop (34).reduced (1, 0);
+        slotVolumeSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
+        slotLowPassSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
+        slotHighPassSliders[index].setBounds (controlsRow.removeFromLeft (88).reduced (2, 0));
+        slotPhaseButtons[index].setBounds (controlsRow.reduced (3, 1));
     }
 
     auto globalRow = footer.reduced (0, 2);
@@ -605,7 +656,7 @@ void CabMicIRAudioProcessorEditor::resized()
     namesButton.setBounds (viewModes.removeFromLeft (viewModes.getWidth() / 2).reduced (2, 0));
     levelsButton.setBounds (viewModes.reduced (2, 0));
 
-    auto addRow = rightPanel.removeFromBottom (40).reduced (1, 3);
+    auto addRow = rightPanel.removeFromBottom (34).reduced (1, 2);
     addIRButton.setBounds (addRow);
 
 }
@@ -762,7 +813,9 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
         impulses[index].loaded = slotResponses[index] != nullptr;
         impulses[index].solo = soloParameter != nullptr && soloParameter->load() >= 0.5f;
         impulses[index].muted = muteParameter != nullptr && muteParameter->load() >= 0.5f;
-        cabinetView.setSlotState (slot, impulses[index].solo, impulses[index].muted);
+        const auto* phaseParameter = audioProcessor.parameters.getRawParameterValue (prefix + "Phase");
+        cabinetView.setSlotState (slot, impulses[index].solo, impulses[index].muted,
+                                  phaseParameter != nullptr && phaseParameter->load() >= 0.5f);
     }
 
     cabmicir::RadialMixer::Settings settings;
