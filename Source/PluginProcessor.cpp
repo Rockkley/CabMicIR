@@ -313,6 +313,13 @@ bool CabMicIRAudioProcessor::hasMicImpulseResponses (int microphoneIndex) const 
     return micHasIR[static_cast<std::size_t> (microphoneIndex)].load (std::memory_order_acquire);
 }
 
+float CabMicIRAudioProcessor::getIRSlotLevel (int slot) const noexcept
+{
+    return slot >= 0 && slot < 8
+        ? irSlotLevels[static_cast<std::size_t> (slot)].load (std::memory_order_acquire)
+        : 0.0f;
+}
+
 void CabMicIRAudioProcessor::setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights)
 {
     if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
@@ -386,6 +393,9 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
     std::unique_lock<std::mutex> audioLock (impulseResponseMutex, std::try_to_lock);
     if (! audioLock.owns_lock())
         return;
+
+    for (auto& level : irSlotLevels)
+        level.store (0.0f, std::memory_order_release);
 
     const auto isBypassed = readParameter (bypassParameter, 0.0f) >= 0.5f;
     if (isBypassed)
@@ -529,6 +539,20 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             micBuffer.copyFrom (channel, 0, buffer, channel, startSample, numSamples);
 
         convolutionEngines[index]->process (micBuffer, numSamples);
+
+        // Publish the independent post-convolution/post-distance-gain/post-delay
+        // contribution for each original IR slot, not the radial blend coefficient.
+        const auto& meterSlots = savedIRSlotIndices[index];
+        const auto meterCount = std::min (loadedImpulseResponses[index].size(),
+                                          cabmicir::ConvolutionEngine::maximumSimultaneousIRs);
+        for (std::size_t responseIndex = 0; responseIndex < meterCount; ++responseIndex)
+        {
+            const auto slot = responseIndex < meterSlots.size()
+                ? meterSlots[responseIndex] : static_cast<int> (responseIndex);
+            if (slot >= 0 && slot < 8)
+                irSlotLevels[static_cast<std::size_t> (slot)].store (
+                    convolutionEngines[index]->getSlotLevel (responseIndex), std::memory_order_release);
+        }
 
         if (micDelayResetRequested[index].exchange (false, std::memory_order_acq_rel))
             fractionalDelays[index].reset();
