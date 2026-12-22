@@ -463,7 +463,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             const auto value = text.trim().toUpperCase();
             if (value == "C") return 0.0;
             const auto number = value.retainCharacters ("0123456789").getDoubleValue() / 100.0;
-            return juce::jlimit (-1.0, 1.0, value.endsWith ("L") ? -number : number);
+            return juce::jlimit (-1.0, 1.0, value.startsWith ("L") ? -number : number);
         };
         panSlider.setRange (-1.0, 1.0, 0.01);
         panSlider.setDoubleClickReturnValue (true, 0.0);
