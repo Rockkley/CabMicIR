@@ -39,6 +39,7 @@ private:
     juce::TextButton randomizeIRButton { "Randomize" }, evenlySpaceIRButton { "Evenly space" };
     juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
     juce::TextButton namesButton { "Names" }, levelsButton { "Levels" };
+    std::array<juce::TextButton, 3> scaleButtons { juce::TextButton ("50%"), juce::TextButton ("75%"), juce::TextButton ("100%") };
     juce::Slider wetSlider, outputSlider;
     float levelAnimationPhase = 0.0f;
 
