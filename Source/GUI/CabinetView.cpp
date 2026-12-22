@@ -43,7 +43,7 @@ juce::Point<float> CabinetView::slotPoint (int slot) const
     const auto i = static_cast<std::size_t> (juce::jlimit (0, 7, slot));
     const auto angle = slotAngles[i] * pi / 180.0f;
     const auto centre = fieldCentre();
-    const auto radius = fieldRadius() * 0.91f;
+    const auto radius = fieldRadius();
     return { centre.x + std::cos (angle) * radius, centre.y + std::sin (angle) * radius };
 }
 
