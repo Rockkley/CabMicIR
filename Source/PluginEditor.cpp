@@ -227,6 +227,25 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
 
+    for (std::size_t i = 0; i < scaleButtons.size(); ++i)
+    {
+        auto& button = scaleButtons[i];
+        button.setComponentID ("uiScale");
+        button.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+        button.setColour (juce::TextButton::textColourOffId, foreground);
+        button.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff735a35));
+        button.onClick = [this, i]
+        {
+            const std::array<float, 3> factors { 0.50f, 0.75f, 1.00f };
+            setScaleFactor (factors[i]);
+            for (std::size_t j = 0; j < scaleButtons.size(); ++j)
+                scaleButtons[j].setToggleState (j == i, juce::dontSendNotification);
+        };
+        button.setClickingTogglesState (false);
+        addAndMakeVisible (button);
+    }
+    scaleButtons[2].setToggleState (true, juce::dontSendNotification);
+
 
     addAndMakeVisible (cabinetView);
     cabinetView.setSlotClickCallback ([this] (int slot)
@@ -437,7 +456,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         {
             if (std::abs (value) < 0.0005) return juce::String ("C");
             const auto amount = juce::jmax (1, juce::roundToInt (std::abs (value) * 100.0));
-            return juce::String (amount) + (value < 0.0 ? "L" : "R");
+            return juce::String (value < 0.0 ? "L" : "R") + juce::String (amount);
         };
         panSlider.valueFromTextFunction = [] (const juce::String& text)
         {
@@ -476,6 +495,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 56, 13);
             slider.setMouseDragSensitivity (180);
             slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff222a32));
+            slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
+            slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour (0xff53616e));
             slider.setColour (juce::Slider::trackColourId, accent);
             slider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
             slider.setColour (juce::Slider::textBoxTextColourId, foreground);
@@ -621,6 +642,11 @@ void CabMicIRAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (16);
     auto header = area.removeFromTop (48);
     titleLabel.setBounds (header.removeFromLeft (230));
+    auto scaleArea = header.removeFromRight (3 * 58 + 2 * 5);
+    for (auto& button : scaleButtons)
+        button.setBounds (scaleArea.removeFromLeft (58).reduced (2, 7));
+    scaleArea.removeFromLeft (5);
+    scaleArea.removeFromLeft (5);
 
     auto footer = area.removeFromBottom (112);
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
@@ -640,15 +666,16 @@ void CabMicIRAudioProcessorEditor::resized()
     for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
-        auto titleRow = rightPanel.removeFromTop (30).reduced (1, 1);
+        auto titleRow = rightPanel.removeFromTop (29).reduced (1, 1);
         clearButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         loadButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
+        slotPhaseButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotMuteButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotSoloButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotPanSliders[index].setBounds (titleRow.removeFromRight (94).reduced (1, 1));
         slotLabels[index].setBounds (titleRow.reduced (2, 0));
 
-        auto controlsRow = rightPanel.removeFromTop (38).reduced (1, 0);
+        auto controlsRow = rightPanel.removeFromTop (44).reduced (1, 0);
         const std::array<juce::Slider*, 3> controls {
             &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
         };
@@ -659,7 +686,6 @@ void CabMicIRAudioProcessorEditor::resized()
             slotFilterLabels[index][control].setBounds (cell.removeFromTop (10));
             controls[control]->setBounds (cell);
         }
-        slotPhaseButtons[index].setBounds (controlsRow.reduced (3, 1));
     }
 
     auto globalRow = footer.reduced (0, 2);
