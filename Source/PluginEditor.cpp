@@ -159,14 +159,14 @@ public:
         {
             // Polarity inversion: two opposing waveform lobes, not a prohibition sign.
             juce::Path positiveWave;
-            positiveWave.startNewSubPath (cx - 10.0f, cy - 3.0f);
-            positiveWave.cubicTo (cx - 6.0f, cy - 11.0f, cx - 2.0f, cy - 11.0f, cx + 1.0f, cy - 3.0f);
-            positiveWave.cubicTo (cx + 4.0f, cy + 5.0f, cx + 7.0f, cy + 5.0f, cx + 10.0f, cy - 3.0f);
+            positiveWave.startNewSubPath (cx - 6.0f, cy - 2.0f);
+            positiveWave.cubicTo (cx - 4.0f, cy - 7.0f, cx - 1.0f, cy - 7.0f, cx + 1.0f, cy - 2.0f);
+            positiveWave.cubicTo (cx + 3.0f, cy + 3.0f, cx + 4.0f, cy + 3.0f, cx + 6.0f, cy - 2.0f);
             g.strokePath (positiveWave, juce::PathStrokeType (1.8f));
             juce::Path invertedWave;
-            invertedWave.startNewSubPath (cx - 10.0f, cy + 5.0f);
-            invertedWave.cubicTo (cx - 6.0f, cy + 13.0f, cx - 2.0f, cy + 13.0f, cx + 1.0f, cy + 5.0f);
-            invertedWave.cubicTo (cx + 4.0f, cy - 3.0f, cx + 7.0f, cy - 3.0f, cx + 10.0f, cy + 5.0f);
+            invertedWave.startNewSubPath (cx - 6.0f, cy + 2.0f);
+            invertedWave.cubicTo (cx - 4.0f, cy + 7.0f, cx - 1.0f, cy + 7.0f, cx + 1.0f, cy + 2.0f);
+            invertedWave.cubicTo (cx + 3.0f, cy - 3.0f, cx + 4.0f, cy - 3.0f, cx + 6.0f, cy + 2.0f);
             g.strokePath (invertedWave, juce::PathStrokeType (1.8f));
         }
         else if (id == "solo" || id == "mute")
@@ -492,7 +492,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
             slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
             slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f,
                                         juce::MathConstants<float>::pi * 2.75f, true);
-            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 56, 13);
+            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 56, 11);
             slider.setMouseDragSensitivity (180);
             slider.setColour (juce::Slider::backgroundColourId, juce::Colour (0xff222a32));
             slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
@@ -655,18 +655,18 @@ void CabMicIRAudioProcessorEditor::resized()
     auto rightHeader = rightPanel.removeFromTop (30);
     slotHeading.setBounds (rightHeader);
 
-    auto distributionRow = rightPanel.removeFromTop (50).reduced (1, 2);
+    auto distributionRow = rightPanel.removeFromTop (40).reduced (1, 2);
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
     evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
 
-    auto distanceModeRow = rightPanel.removeFromTop (50).reduced (1, 2);
+    auto distanceModeRow = rightPanel.removeFromTop (40).reduced (1, 2);
     distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
     distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
     for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
-        auto titleRow = rightPanel.removeFromTop (29).reduced (1, 1);
+        auto titleRow = rightPanel.removeFromTop (25).reduced (1, 1);
         clearButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         loadButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotPhaseButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
@@ -675,7 +675,7 @@ void CabMicIRAudioProcessorEditor::resized()
         slotPanSliders[index].setBounds (titleRow.removeFromRight (94).reduced (1, 1));
         slotLabels[index].setBounds (titleRow.reduced (2, 0));
 
-        auto controlsRow = rightPanel.removeFromTop (44).reduced (1, 0);
+        auto controlsRow = rightPanel.removeFromTop (48).reduced (1, 0);
         const std::array<juce::Slider*, 3> controls {
             &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
         };
