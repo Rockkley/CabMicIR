@@ -86,6 +86,9 @@ CabMicIRAudioProcessor::createParameterLayout()
         juce::ParameterID { "distanceGainEnabled", 1 }, "Distance Controls IR Gain", true));
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "distanceDelayEnabled", 1 }, "Distance Controls IR Delay", true));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { "phaseToleranceDegrees", 1 }, "Phase Alignment Tolerance",
+        juce::NormalisableRange<float> (0.0f, 90.0f, 1.0f), 35.0f));
     for (int slot = 0; slot < 8; ++slot)
     {
         const auto prefix = "irSlot" + juce::String (slot + 1);
