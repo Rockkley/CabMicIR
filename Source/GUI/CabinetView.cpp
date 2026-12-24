@@ -183,6 +183,23 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
                     juce::Justification::centred);
     }
+    // Cyan targets show the best phase-coherence locations found from the three selected IRs.
+    for (int i = 0; i < phaseAlignmentPointCount; ++i)
+    {
+        const auto& candidate = phaseAlignmentPoints[static_cast<std::size_t>(i)];
+        const juce::Point<float> point {
+            centre.x + candidate.x / 0.78f * radius,
+            centre.y + candidate.y / 0.78f * radius
+        };
+        const auto size = 10.0f - std::min (3.0f, static_cast<float> (i) * 0.25f);
+        g.setColour (juce::Colour (0xff55e6d0).withAlpha (0.16f));
+        g.fillEllipse (point.x - size * 1.7f, point.y - size * 1.7f, size * 3.4f, size * 3.4f);
+        g.setColour (juce::Colour (0xff70ffe5).withAlpha (0.92f));
+        g.drawEllipse (point.x - size, point.y - size, size * 2.0f, size * 2.0f, 1.8f);
+        g.drawLine (point.x - size * 0.55f, point.y, point.x + size * 0.55f, point.y, 1.3f);
+        g.drawLine (point.x, point.y - size * 0.55f, point.x, point.y + size * 0.55f, 1.3f);
+    }
+
     // Persistent IR names remain outside the circular field and follow their anchors.
     if (namesOpacity > 0.005f)
     {
@@ -415,6 +432,13 @@ void CabinetView::setSlotLevel (int slot, float level)
     if (slot < 0 || slot >= 8) return;
     slotLevels[static_cast<std::size_t> (slot)] =
         std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+}
+
+void CabinetView::setPhaseAlignmentPoints (const std::array<juce::Point<float>, 10>& points, int count)
+{
+    phaseAlignmentPoints = points;
+    phaseAlignmentPointCount = juce::jlimit (0, 10, count);
+    repaint();
 }
 
 void CabinetView::setLevelAnimationPhase (float phase)
