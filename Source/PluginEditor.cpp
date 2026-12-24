@@ -338,6 +338,38 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     distanceModeAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "distanceDelayEnabled", distanceDelayButton);
 
+    previousPhaseButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    nextPhaseButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    previousPhaseButton.setColour (juce::TextButton::textColourOffId, foreground);
+    nextPhaseButton.setColour (juce::TextButton::textColourOffId, foreground);
+    previousPhaseButton.onClick = [this] { if (phaseCandidateCount > 0) moveMicToPhaseCandidate ((selectedPhaseCandidate + phaseCandidateCount - 1) % phaseCandidateCount); };
+    nextPhaseButton.onClick = [this] { if (phaseCandidateCount > 0) moveMicToPhaseCandidate ((selectedPhaseCandidate + 1) % phaseCandidateCount); };
+    addAndMakeVisible (previousPhaseButton);
+    addAndMakeVisible (nextPhaseButton);
+
+    phaseCandidateList.setTextWhenNothingSelected ("No suggested positions");
+    phaseCandidateList.onChange = [this]
+    {
+        const auto selected = phaseCandidateList.getSelectedId() - 1;
+        if (selected >= 0 && selected < phaseCandidateCount)
+            moveMicToPhaseCandidate (selected);
+    };
+    addAndMakeVisible (phaseCandidateList);
+
+    phaseThresholdLabel.setText ("PHASE TOLERANCE", juce::dontSendNotification);
+    phaseThresholdLabel.setColour (juce::Label::textColourId, muted);
+    phaseThresholdLabel.setFont (juce::Font (10.0f, juce::Font::bold));
+    addAndMakeVisible (phaseThresholdLabel);
+    phaseThresholdSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    phaseThresholdSlider.setRange (0.0, 90.0, 1.0);
+    phaseThresholdSlider.setValue (35.0, juce::dontSendNotification);
+    phaseThresholdSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 18);
+    phaseThresholdSlider.setTextValueSuffix ("°");
+    phaseThresholdSlider.setColour (juce::Slider::trackColourId, accent);
+    phaseThresholdSlider.setColour (juce::Slider::thumbColourId, juce::Colour (0xffffd49b));
+    phaseThresholdSlider.onValueChange = [this] { phaseAnalysisDirty = true; };
+    addAndMakeVisible (phaseThresholdSlider);
+
     namesButton.setButtonText ({});
     namesButton.setComponentID ("names");
     namesButton.setLookAndFeel (&iconButtonLookAndFeel);
@@ -610,6 +642,10 @@ void CabMicIRAudioProcessorEditor::timerCallback()
         const auto index = static_cast<std::size_t> (slot);
         const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
         const auto inverted = phase != nullptr && phase->load() >= 0.5f;
+        const auto* volume = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "VolumeDb");
+        const auto volumeDb = volume != nullptr ? volume->load() : 0.0f;
+        if (std::abs (lastPhaseVolumeDb[index] - volumeDb) > 0.001f) phaseAnalysisDirty = true;
+        lastPhaseVolumeDb[index] = volumeDb;
         if (slotResponses[index] != nullptr) ++loadedForPhase;
         if (std::abs (lastPhaseAngles[index] - slotAngles[index]) > 0.0001f
             || lastPhaseInversions[index] != inverted)
@@ -621,6 +657,7 @@ void CabMicIRAudioProcessorEditor::timerCallback()
         phaseAnalysisDirty = true;
     lastPhaseDelayEnabled = delayModeEnabled;
     lastPhaseIRCount = loadedForPhase;
+    refreshPhaseCandidateControls();
     if (phaseAnalysisDirty)
         updatePhaseAlignment();
 
@@ -674,6 +711,12 @@ void CabMicIRAudioProcessorEditor::resized()
     scaleArea.removeFromLeft (5);
 
     auto footer = area.removeFromBottom (112);
+    auto candidateRow = footer.removeFromTop (48).reduced (1, 2);
+    previousPhaseButton.setBounds (candidateRow.removeFromLeft (124).reduced (2, 1));
+    phaseCandidateList.setBounds (candidateRow.removeFromLeft (260).reduced (2, 1));
+    nextPhaseButton.setBounds (candidateRow.removeFromLeft (124).reduced (2, 1));
+    phaseThresholdLabel.setBounds (candidateRow.removeFromLeft (112).reduced (4, 1));
+    phaseThresholdSlider.setBounds (candidateRow.reduced (4, 1));
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
     cabinetView.setBounds (area.reduced (3, 4));
 
@@ -873,44 +916,96 @@ void CabMicIRAudioProcessorEditor::storeSlotMetadata()
 void CabMicIRAudioProcessorEditor::updatePhaseAlignment()
 {
     phaseAnalysisDirty = false;
-    std::array<juce::Point<float>, 10> displayPoints {};
+    phaseCandidates = {};
+    phaseCandidateCount = 0;
     const auto* delayMode = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
     if (delayMode == nullptr || delayMode->load() < 0.5f)
     {
-        cabinetView.setPhaseAlignmentPoints (displayPoints, 0);
+        cabinetView.setPhaseAlignmentPoints ({}, 0);
+        refreshPhaseCandidateControls();
         return;
     }
 
-    std::array<cabmicir::PhaseAlignmentAnalyzer::IR, 3> inputs {};
+    std::array<cabmicir::PhaseAlignmentAnalyzer::IR, cabmicir::PhaseAlignmentAnalyzer::maximumIRs> inputs {};
     std::size_t found = 0;
     for (int slot = 0; slot < slotCount && found < inputs.size(); ++slot)
     {
         const auto index = static_cast<std::size_t> (slot);
         const auto* response = slotResponses[index].get();
-        if (response == nullptr || response->audio.getNumSamples() < 2
-            || response->audio.getNumChannels() < 1)
+        if (response == nullptr || response->audio.getNumSamples() < 2 || response->audio.getNumChannels() < 1)
             continue;
         const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
+        const auto* volume = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "VolumeDb");
         inputs[found++] = {
             response->audio.getReadPointer (0),
             static_cast<std::size_t> (response->audio.getNumSamples()),
             response->sampleRate,
             static_cast<double> (slotAngles[index]),
-            phase != nullptr && phase->load() >= 0.5f
+            phase != nullptr && phase->load() >= 0.5f,
+            volume != nullptr ? static_cast<double> (volume->load()) : 0.0
         };
     }
-
     if (found < 3)
     {
-        cabinetView.setPhaseAlignmentPoints (displayPoints, 0);
+        cabinetView.setPhaseAlignmentPoints ({}, 0);
+        refreshPhaseCandidateControls();
         return;
     }
 
     std::size_t count = 0;
-    const auto best = cabmicir::PhaseAlignmentAnalyzer::findBestPoints (inputs, count);
+    phaseCandidates = cabmicir::PhaseAlignmentAnalyzer::findBestPoints (
+        inputs, found, phaseThresholdSlider.getValue(), count);
+    phaseCandidateCount = static_cast<int> (count);
+    std::array<juce::Point<float>, 10> displayPoints {};
     for (std::size_t i = 0; i < count; ++i)
-        displayPoints[i] = { static_cast<float> (best[i].x), static_cast<float> (best[i].y) };
-    cabinetView.setPhaseAlignmentPoints (displayPoints, static_cast<int> (count));
+        displayPoints[i] = { static_cast<float> (phaseCandidates[i].x), static_cast<float> (phaseCandidates[i].y) };
+    selectedPhaseCandidate = juce::jlimit (0, std::max (0, phaseCandidateCount - 1), selectedPhaseCandidate);
+    cabinetView.setPhaseAlignmentPoints (displayPoints, phaseCandidateCount);
+    refreshPhaseCandidateControls();
+}
+
+void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
+{
+    const auto* delayMode = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
+    const auto enabled = delayMode != nullptr && delayMode->load() >= 0.5f;
+    previousPhaseButton.setVisible (enabled && phaseCandidateCount > 0);
+    nextPhaseButton.setVisible (enabled && phaseCandidateCount > 0);
+    phaseCandidateList.setVisible (enabled && phaseCandidateCount > 0);
+    phaseThresholdLabel.setVisible (enabled);
+    phaseThresholdSlider.setVisible (enabled);
+    phaseCandidateList.clear (juce::dontSendNotification);
+    for (int i = 0; i < phaseCandidateCount; ++i)
+    {
+        const auto& candidate = phaseCandidates[static_cast<std::size_t> (i)];
+        const auto label = juce::String (i + 1) + "  ·  " + juce::String (candidate.phaseDeviationDegrees, 1)
+                         + "° phase error  ·  " + juce::String (candidate.score * 100.0, 0) + "% coherence";
+        phaseCandidateList.addItem (label, i + 1);
+    }
+    if (phaseCandidateCount > 0)
+        phaseCandidateList.setSelectedId (selectedPhaseCandidate + 1, juce::dontSendNotification);
+    previousPhaseButton.setEnabled (phaseCandidateCount > 1);
+    nextPhaseButton.setEnabled (phaseCandidateCount > 1);
+}
+
+void CabMicIRAudioProcessorEditor::moveMicToPhaseCandidate (int index)
+{
+    if (index < 0 || index >= phaseCandidateCount) return;
+    selectedPhaseCandidate = index;
+    const auto& candidate = phaseCandidates[static_cast<std::size_t> (index)];
+    const auto x = juce::jlimit (0.0f, 100.0f, 50.0f + static_cast<float> (candidate.x) * 50.0f);
+    const auto y = juce::jlimit (0.0f, 100.0f, 50.0f + static_cast<float> (candidate.y) * 50.0f);
+    for (const auto& item : std::array<std::pair<juce::String, float>, 2> {{ { "micAX", x }, { "micAY", y } }})
+        if (auto* parameter = audioProcessor.parameters.getParameter (item.first))
+        {
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (item.second));
+            parameter->endChangeGesture();
+        }
+    lastMicX[0] = x;
+    lastMicY[0] = y;
+    phaseCandidateList.setSelectedId (index + 1, juce::dontSendNotification);
+    cabinetView.repaint();
+    applyPositionBlend();
 }
 
 void CabMicIRAudioProcessorEditor::applyPositionBlend()
@@ -947,8 +1042,8 @@ void CabMicIRAudioProcessorEditor::applyPositionBlend()
         const auto x = xParameter != nullptr ? xParameter->load() : (microphoneIndex == 0 ? 50.0f : 72.0f);
         const auto y = yParameter != nullptr ? yParameter->load() : 50.0f;
         const cabmicir::RadialMixer::Point microphone {
-            (static_cast<double> (x) / 50.0 - 1.0) * 0.78,
-            (static_cast<double> (y) / 50.0 - 1.0) * 0.78
+            (static_cast<double> (x) / 50.0 - 1.0),
+            (static_cast<double> (y) / 50.0 - 1.0)
         };
         const auto results = cabmicir::RadialMixer::calculate (microphone, impulses, settings);
 
