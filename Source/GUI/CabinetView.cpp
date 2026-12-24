@@ -183,13 +183,13 @@ void CabinetView::paint (juce::Graphics& g)
                     juce::Rectangle<float> (point.x - 29.0f, point.y + 12.0f, 58.0f, 11.0f),
                     juce::Justification::centred);
     }
-    // Cyan targets show the best phase-coherence locations found from the three selected IRs.
+    // Cyan targets show the best phase-coherence locations found from the active IR set.
     for (int i = 0; i < phaseAlignmentPointCount; ++i)
     {
         const auto& candidate = phaseAlignmentPoints[static_cast<std::size_t>(i)];
         const juce::Point<float> point {
             centre.x + candidate.x * radius,
-            centre.y + candidate.y / 0.78f * radius
+            centre.y + candidate.y * radius
         };
         const auto size = 10.0f - std::min (3.0f, static_cast<float> (i) * 0.25f);
         g.setColour (juce::Colour (0xff55e6d0).withAlpha (0.16f));
