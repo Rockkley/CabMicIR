@@ -994,11 +994,18 @@ void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
 {
     const auto* delayMode = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
     const auto enabled = delayMode != nullptr && delayMode->load() >= 0.5f;
-    previousPhaseButton.setVisible (enabled && phaseCandidateCount > 0);
-    nextPhaseButton.setVisible (enabled && phaseCandidateCount > 0);
-    phaseCandidateList.setVisible (enabled && phaseCandidateCount > 0);
+
+    // Keep the phase controls visible whenever Delay mode is active. Hiding the
+    // entire row when the analyser returns zero candidates made the feature look
+    // absent and gave the user no indication that the threshold was adjustable.
+    // The navigation controls remain visible but disabled until candidates exist.
+    previousPhaseButton.setVisible (enabled);
+    nextPhaseButton.setVisible (enabled);
+    phaseCandidateList.setVisible (enabled);
     phaseThresholdLabel.setVisible (enabled);
     phaseThresholdSlider.setVisible (enabled);
+    phaseCandidateList.setTextWhenNothingSelected (
+        phaseCandidateCount > 0 ? "Select a suggested position" : "No positions meet the current tolerance");
     phaseCandidateList.clear (juce::dontSendNotification);
     for (int i = 0; i < phaseCandidateCount; ++i)
     {
@@ -1009,8 +1016,9 @@ void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
     }
     if (phaseCandidateCount > 0)
         phaseCandidateList.setSelectedId (selectedPhaseCandidate + 1, juce::dontSendNotification);
-    previousPhaseButton.setEnabled (phaseCandidateCount > 1);
-    nextPhaseButton.setEnabled (phaseCandidateCount > 1);
+    previousPhaseButton.setEnabled (enabled && phaseCandidateCount > 1);
+    nextPhaseButton.setEnabled (enabled && phaseCandidateCount > 1);
+    phaseCandidateList.setEnabled (enabled && phaseCandidateCount > 0);
 }
 
 void CabMicIRAudioProcessorEditor::moveMicToPhaseCandidate (int index)
