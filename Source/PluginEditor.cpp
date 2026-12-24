@@ -657,7 +657,6 @@ void CabMicIRAudioProcessorEditor::timerCallback()
         phaseAnalysisDirty = true;
     lastPhaseDelayEnabled = delayModeEnabled;
     lastPhaseIRCount = loadedForPhase;
-    refreshPhaseCandidateControls();
     if (phaseAnalysisDirty)
         updatePhaseAlignment();
 
