@@ -143,6 +143,19 @@ if(BUILD_TESTING)
         target_compile_options(CabMicIRRadialMixerTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME CabMicIR.RadialMixer COMMAND CabMicIRRadialMixerTests)
+    add_executable(CabMicIRPhaseAlignmentTests
+        Tests/PhaseAlignmentTests.cpp
+        Source/PhaseAlignmentAnalyzer.cpp
+    )
+    target_include_directories(CabMicIRPhaseAlignmentTests PRIVATE Source)
+    target_compile_features(CabMicIRPhaseAlignmentTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(CabMicIRPhaseAlignmentTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(CabMicIRPhaseAlignmentTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME CabMicIR.PhaseAlignment COMMAND CabMicIRPhaseAlignmentTests)
+
 
     # Exercise the actual processor code against JUCE, including host-state recall,
     # sample-rate changes, IR blend persistence, finite audio output and bypass.
