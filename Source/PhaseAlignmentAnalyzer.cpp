@@ -12,7 +12,7 @@ namespace
 constexpr int fftSize = 256;
 constexpr int binsToUse = 112;
 constexpr double analysisRate = 24000.0;
-constexpr double micRadius = 0.78;
+constexpr double micRadius = 1.0;
 constexpr double irRadius = 0.91;
 constexpr double maxDistance = micRadius + irRadius;
 constexpr double pi = 3.14159265358979323846;
@@ -29,50 +29,90 @@ Spectrum makeSpectrum(const PhaseAlignmentAnalyzer::IR& ir) noexcept
         std::complex<double> sum {};
         for (int n = 0; n < fftSize; ++n)
         {
-            const auto time = duration * static_cast<double>(n) / static_cast<double>(fftSize);
-            const auto sourcePosition = time * ir.sampleRate;
-            const auto index = static_cast<std::size_t>(sourcePosition);
+            const auto sourcePosition = (duration * static_cast<double>(n) / fftSize) * ir.sampleRate;
+            const auto index = static_cast<std::size_t> (sourcePosition);
             double sample = 0.0;
             if (index + 1 < ir.sampleCount)
             {
-                const auto fraction = sourcePosition - static_cast<double>(index);
-                sample = static_cast<double>(ir.samples[index]) * (1.0 - fraction)
-                       + static_cast<double>(ir.samples[index + 1]) * fraction;
+                const auto fraction = sourcePosition - static_cast<double> (index);
+                sample = static_cast<double> (ir.samples[index]) * (1.0 - fraction)
+                       + static_cast<double> (ir.samples[index + 1]) * fraction;
             }
-            const auto window = 0.5 - 0.5 * std::cos(2.0 * pi * n / (fftSize - 1));
-            const auto phase = -2.0 * pi * static_cast<double>(k * n) / fftSize;
-            sum += sample * window * std::complex<double>(std::cos(phase), std::sin(phase));
+            const auto window = 0.5 - 0.5 * std::cos (2.0 * pi * n / (fftSize - 1));
+            const auto phase = -2.0 * pi * static_cast<double> (k * n) / fftSize;
+            sum += sample * window * std::complex<double> (std::cos (phase), std::sin (phase));
         }
-        spectrum[static_cast<std::size_t>(k)] = sum;
+        spectrum[static_cast<std::size_t> (k)] = sum;
     }
     return spectrum;
+}
+
+double measureLoudness(const PhaseAlignmentAnalyzer::IR& ir) noexcept
+{
+    if (ir.samples == nullptr || ir.sampleCount == 0) return 0.0;
+    const auto count = std::min (ir.sampleCount, static_cast<std::size_t> (ir.sampleRate * 0.1));
+    if (count == 0) return 0.0;
+    double energy = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto sample = static_cast<double> (ir.samples[i]);
+        energy += sample * sample;
+    }
+    const auto rms = std::sqrt (energy / static_cast<double> (count));
+    const auto gain = std::pow (10.0, std::clamp (ir.gainDb, -60.0, 24.0) / 20.0);
+    return rms * gain;
 }
 
 double distanceToIR(double x, double y, double degrees) noexcept
 {
     const auto angle = degrees * pi / 180.0;
-    const auto ix = irRadius * std::cos(angle), iy = irRadius * std::sin(angle);
-    return std::clamp(std::hypot(x - ix, y - iy) / maxDistance, 0.0, 1.0);
+    const auto ix = irRadius * std::cos (angle), iy = irRadius * std::sin (angle);
+    return std::clamp (std::hypot (x - ix, y - iy) / maxDistance, 0.0, 1.0);
 }
 }
 
 std::array<PhaseAlignmentAnalyzer::Point, PhaseAlignmentAnalyzer::maximumPoints>
-PhaseAlignmentAnalyzer::findBestPoints(const std::array<IR, 3>& impulses, std::size_t& resultCount) noexcept
+PhaseAlignmentAnalyzer::findBestPoints(const std::array<IR, maximumIRs>& impulses,
+                                       std::size_t impulseCount,
+                                       double maximumPhaseDeviationDegrees,
+                                       std::size_t& resultCount) noexcept
 {
     std::array<Point, maximumPoints> result {};
     resultCount = 0;
-    for (const auto& ir : impulses)
-        if (ir.samples == nullptr || ir.sampleCount < 2) return result;
+    impulseCount = std::min (impulseCount, maximumIRs);
+    if (impulseCount < 3) return result;
 
-    const std::array<Spectrum, 3> spectra {
-        makeSpectrum(impulses[0]), makeSpectrum(impulses[1]), makeSpectrum(impulses[2])
-    };
+    std::array<Spectrum, maximumIRs> spectra {};
+    std::array<double, maximumIRs> loudness {};
+    double totalLoudness = 0.0;
+    for (std::size_t i = 0; i < impulseCount; ++i)
+    {
+        if (impulses[i].samples == nullptr || impulses[i].sampleCount < 2) return result;
+        spectra[i] = makeSpectrum (impulses[i]);
+        loudness[i] = measureLoudness (impulses[i]);
+        totalLoudness += loudness[i];
+    }
+    if (totalLoudness <= 1.0e-15) return result;
+
+    // Normalize each spectrum, then weight it by measured 100 ms RMS and the
+    // per-IR volume setting. This makes the loudness contribution explicit.
+    std::array<double, maximumIRs> spectralNorm {};
+    for (std::size_t i = 0; i < impulseCount; ++i)
+    {
+        double energy = 0.0;
+        for (int bin = 2; bin < binsToUse; ++bin)
+            energy += std::norm (spectra[i][static_cast<std::size_t> (bin)]);
+        spectralNorm[i] = std::sqrt (energy);
+        if (spectralNorm[i] <= 1.0e-15) spectralNorm[i] = 1.0;
+    }
+    std::array<double, maximumIRs> loudnessWeights {};
+    for (std::size_t i = 0; i < impulseCount; ++i)
+        loudnessWeights[i] = loudness[i] / totalLoudness;
+
     struct Candidate { Point point; };
     std::vector<Candidate> candidates;
-    candidates.reserve(600);
-
-    // Evaluate a uniform grid inside the microphone's permitted circular area.
-    constexpr int grid = 25;
+    candidates.reserve (800);
+    constexpr int grid = 31;
     for (int yi = 0; yi < grid; ++yi)
         for (int xi = 0; xi < grid; ++xi)
         {
@@ -80,48 +120,50 @@ PhaseAlignmentAnalyzer::findBestPoints(const std::array<IR, 3>& impulses, std::s
             const auto y = -micRadius + 2.0 * micRadius * yi / (grid - 1);
             if (x * x + y * y > micRadius * micRadius) continue;
 
-            std::array<double, 3> delays {};
-            for (std::size_t i = 0; i < 3; ++i)
-                delays[i] = distanceToIR(x, y, impulses[i].angleDegrees) * 0.012;
+            std::array<double, maximumIRs> delays {};
+            for (std::size_t i = 0; i < impulseCount; ++i)
+                delays[i] = distanceToIR (x, y, impulses[i].angleDegrees) * 0.012;
 
-            double weightedCoherence = 0.0, totalWeight = 0.0;
+            double weightedCoherence = 0.0, totalBinWeight = 0.0;
             for (int bin = 2; bin < binsToUse; ++bin)
             {
-                const auto frequency = static_cast<double>(bin) * analysisRate / fftSize;
+                const auto frequency = static_cast<double> (bin) * analysisRate / fftSize;
                 std::complex<double> sum {};
                 double magnitudeSum = 0.0;
-                for (std::size_t i = 0; i < 3; ++i)
+                for (std::size_t i = 0; i < impulseCount; ++i)
                 {
-                    auto value = spectra[i][static_cast<std::size_t>(bin)];
-                    const auto magnitude = std::abs(value);
-                    if (magnitude <= 1.0e-12) continue;
+                    auto value = spectra[i][static_cast<std::size_t> (bin)]
+                               / spectralNorm[i] * loudnessWeights[i];
+                    const auto magnitude = std::abs (value);
+                    if (magnitude <= 1.0e-15) continue;
                     const auto phase = -2.0 * pi * frequency * delays[i]
                                      + (impulses[i].phaseInverted ? pi : 0.0);
-                    value *= std::complex<double>(std::cos(phase), std::sin(phase));
+                    value *= std::complex<double> (std::cos (phase), std::sin (phase));
                     sum += value;
                     magnitudeSum += magnitude;
                 }
-                if (magnitudeSum <= 1.0e-12) continue;
-                const auto coherence = std::abs(sum) / magnitudeSum;
-                const auto weight = magnitudeSum;
-                weightedCoherence += coherence * weight;
-                totalWeight += weight;
+                if (magnitudeSum <= 1.0e-15) continue;
+                const auto coherence = std::clamp (std::abs (sum) / magnitudeSum, 0.0, 1.0);
+                weightedCoherence += coherence * magnitudeSum;
+                totalBinWeight += magnitudeSum;
             }
-            if (totalWeight > 1.0e-12)
-                candidates.push_back({ { x, y, weightedCoherence / totalWeight } });
+            if (totalBinWeight <= 1.0e-15) continue;
+            const auto coherence = weightedCoherence / totalBinWeight;
+            const auto deviation = std::acos (std::clamp (coherence, 0.0, 1.0)) * 180.0 / pi;
+            if (deviation <= maximumPhaseDeviationDegrees)
+                candidates.push_back ({ { x, y, coherence, deviation } });
         }
 
-    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b)
+    std::sort (candidates.begin(), candidates.end(), [] (const Candidate& a, const Candidate& b)
     {
-        return a.point.score > b.point.score;
+        return a.point.phaseDeviationDegrees < b.point.phaseDeviationDegrees;
     });
-    // Suppress neighbouring grid cells so the markers represent distinct useful regions.
-    constexpr double minimumSpacing = 0.105;
+    constexpr double minimumSpacing = 0.095;
     for (const auto& candidate : candidates)
     {
         bool separated = true;
         for (std::size_t i = 0; i < resultCount; ++i)
-            if (std::hypot(candidate.point.x - result[i].x, candidate.point.y - result[i].y) < minimumSpacing)
+            if (std::hypot (candidate.point.x - result[i].x, candidate.point.y - result[i].y) < minimumSpacing)
             { separated = false; break; }
         if (! separated) continue;
         result[resultCount++] = candidate.point;
