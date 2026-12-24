@@ -42,6 +42,7 @@ private:
     juce::TextButton previousPhaseButton { "← Предыдущая" }, nextPhaseButton { "Следующая →" };
     juce::ComboBox phaseCandidateList;
     juce::Slider phaseThresholdSlider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> phaseThresholdAttachment;
     juce::TextButton addIRButton { "＋  Add IR" };
     juce::TextButton randomizeIRButton { "Randomize" }, evenlySpaceIRButton { "Evenly space" };
     juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
