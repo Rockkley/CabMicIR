@@ -814,6 +814,7 @@ void CabMicIRAudioProcessorEditor::loadIRIntoSlot (int slot, const juce::File& f
 
 void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
 {
+    phaseAnalysisDirty = true;
     std::vector<cabmicir::WeightedImpulseResponse> responses;
     std::vector<int> responseSlots;
     responses.reserve (slotCount);
