@@ -83,6 +83,8 @@ private:
     int phaseCandidateCount = 0;
     int selectedPhaseCandidate = 0;
     std::array<bool, 8> lastPhaseInversions {};
+    std::array<bool, 8> lastPhaseSolo {};
+    std::array<bool, 8> lastPhaseMute {};
     int lastPhaseIRCount = -1;
     bool lastPhaseDelayEnabled = false;
     bool phaseAnalysisDirty = true;
