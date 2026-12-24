@@ -32,6 +32,7 @@ public:
     void setNamesVisible (bool visible);
     void setLevelsVisible (bool visible);
     void setSlotLevel (int slot, float level);
+    void setPhaseAlignmentPoints (const std::array<juce::Point<float>, 10>& points, int count);
     void setLevelAnimationPhase (float phase);
     void advanceViewModeAnimations();
 
@@ -55,6 +56,8 @@ private:
     std::array<bool, 8> slotMute {};
     std::array<bool, 8> slotPhaseInverted {};
     std::array<float, 8> slotLevels {};
+    std::array<juce::Point<float>, 10> phaseAlignmentPoints {};
+    int phaseAlignmentPointCount = 0;
     bool namesVisible = true;
     bool levelsVisible = true;
     float namesOpacity = 1.0f, levelsOpacity = 1.0f;
