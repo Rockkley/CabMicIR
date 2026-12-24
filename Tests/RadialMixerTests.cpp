@@ -32,10 +32,10 @@ int main()
     impulses[2] = { 90.0, true, false, false };
     impulses[5] = { 180.0, true, false, false };
 
-    const auto nearDistance = RadialMixer::distanceToIR ({ 0.78, 0.0 }, 0.0);
-    const auto farDistance = RadialMixer::distanceToIR ({ -0.78, 0.0 }, 0.0);
+    const auto nearDistance = RadialMixer::distanceToIR ({ 1.0, 0.0 }, 0.0);
+    const auto farDistance = RadialMixer::distanceToIR ({ -1.0, 0.0 }, 0.0);
     check (nearDistance < farDistance, "distance is smaller near the corresponding IR point");
-    check (near (RadialMixer::distanceToIR ({ 0.0, 0.0 }, 0.0), 0.91 / 1.69),
+    check (near (RadialMixer::distanceToIR ({ 0.0, 0.0 }, 0.0), 0.91 / 1.91),
            "centre distance follows the displayed radial geometry");
 
     RadialMixer::Settings settings;
