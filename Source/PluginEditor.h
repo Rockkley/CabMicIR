@@ -30,6 +30,7 @@ private:
     int findFreeSlot() const;
     void storeSlotMetadata();
     void distributeImpulsePoints (bool random);
+    void updatePhaseAlignment();
 
     CabMicIRAudioProcessor& audioProcessor;
     cabmicir::CabinetView cabinetView;
@@ -69,6 +70,11 @@ private:
     int selectedSlot = -1;
     std::array<float, 2> lastMicX { 50.0f, 72.0f };
     std::array<float, 2> lastMicY { 50.0f, 50.0f };
+    std::array<float, 8> lastPhaseAngles {};
+    std::array<bool, 8> lastPhaseInversions {};
+    int lastPhaseIRCount = -1;
+    bool lastPhaseDelayEnabled = false;
+    bool phaseAnalysisDirty = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CabMicIRAudioProcessorEditor)
 };
