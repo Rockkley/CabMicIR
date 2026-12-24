@@ -31,11 +31,16 @@ private:
     void storeSlotMetadata();
     void distributeImpulsePoints (bool random);
     void updatePhaseAlignment();
+    void moveMicToPhaseCandidate (int index);
+    void refreshPhaseCandidateControls();
 
     CabMicIRAudioProcessor& audioProcessor;
     cabmicir::CabinetView cabinetView;
 
-    juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel;
+    juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel, phaseThresholdLabel;
+    juce::TextButton previousPhaseButton { "← Предыдущая" }, nextPhaseButton { "Следующая →" };
+    juce::ComboBox phaseCandidateList;
+    juce::Slider phaseThresholdSlider;
     juce::TextButton addIRButton { "＋  Add IR" };
     juce::TextButton randomizeIRButton { "Randomize" }, evenlySpaceIRButton { "Evenly space" };
     juce::TextButton distanceGainButton { "Distance → Gain" }, distanceDelayButton { "Distance → Delay" };
@@ -71,6 +76,10 @@ private:
     std::array<float, 2> lastMicX { 50.0f, 72.0f };
     std::array<float, 2> lastMicY { 50.0f, 50.0f };
     std::array<float, 8> lastPhaseAngles {};
+    std::array<float, 8> lastPhaseVolumeDb {};
+    std::array<cabmicir::PhaseAlignmentAnalyzer::Point, 10> phaseCandidates {};
+    int phaseCandidateCount = 0;
+    int selectedPhaseCandidate = 0;
     std::array<bool, 8> lastPhaseInversions {};
     int lastPhaseIRCount = -1;
     bool lastPhaseDelayEnabled = false;
