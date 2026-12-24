@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "RadialMixer.h"
+#include "PhaseAlignmentAnalyzer.h"
 #include <algorithm>
 #include <cmath>
 
@@ -599,6 +600,30 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     if (positionChanged)
         cabinetView.repaint();
 
+    // Re-run the phase search only when the mode, loaded IR set, point positions,
+    // or polarity changes. The analysis runs on the UI thread, never the audio thread.
+    const auto* delayModeParameter = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
+    const auto delayModeEnabled = delayModeParameter != nullptr && delayModeParameter->load() >= 0.5f;
+    int loadedForPhase = 0;
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto index = static_cast<std::size_t> (slot);
+        const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
+        const auto inverted = phase != nullptr && phase->load() >= 0.5f;
+        if (slotResponses[index] != nullptr) ++loadedForPhase;
+        if (std::abs (lastPhaseAngles[index] - slotAngles[index]) > 0.0001f
+            || lastPhaseInversions[index] != inverted)
+            phaseAnalysisDirty = true;
+        lastPhaseAngles[index] = slotAngles[index];
+        lastPhaseInversions[index] = inverted;
+    }
+    if (delayModeEnabled != lastPhaseDelayEnabled || loadedForPhase != lastPhaseIRCount)
+        phaseAnalysisDirty = true;
+    lastPhaseDelayEnabled = delayModeEnabled;
+    lastPhaseIRCount = loadedForPhase;
+    if (phaseAnalysisDirty)
+        updatePhaseAlignment();
+
     // Poll independent post-processing IR meters; UI reads atomics only.
     for (int slot = 0; slot < slotCount; ++slot)
         cabinetView.setSlotLevel (slot, audioProcessor.getIRSlotLevel (slot));
@@ -842,6 +867,49 @@ void CabMicIRAudioProcessorEditor::storeSlotMetadata()
         audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
         audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
     }
+}
+
+void CabMicIRAudioProcessorEditor::updatePhaseAlignment()
+{
+    phaseAnalysisDirty = false;
+    std::array<juce::Point<float>, 10> displayPoints {};
+    const auto* delayMode = audioProcessor.parameters.getRawParameterValue ("distanceDelayEnabled");
+    if (delayMode == nullptr || delayMode->load() < 0.5f)
+    {
+        cabinetView.setPhaseAlignmentPoints (displayPoints, 0);
+        return;
+    }
+
+    std::array<cabmicir::PhaseAlignmentAnalyzer::IR, 3> inputs {};
+    std::size_t found = 0;
+    for (int slot = 0; slot < slotCount && found < inputs.size(); ++slot)
+    {
+        const auto index = static_cast<std::size_t> (slot);
+        const auto* response = slotResponses[index].get();
+        if (response == nullptr || response->audio.getNumSamples() < 2
+            || response->audio.getNumChannels() < 1)
+            continue;
+        const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
+        inputs[found++] = {
+            response->audio.getReadPointer (0),
+            static_cast<std::size_t> (response->audio.getNumSamples()),
+            response->sampleRate,
+            static_cast<double> (slotAngles[index]),
+            phase != nullptr && phase->load() >= 0.5f
+        };
+    }
+
+    if (found < 3)
+    {
+        cabinetView.setPhaseAlignmentPoints (displayPoints, 0);
+        return;
+    }
+
+    std::size_t count = 0;
+    const auto best = cabmicir::PhaseAlignmentAnalyzer::findBestPoints (inputs, count);
+    for (std::size_t i = 0; i < count; ++i)
+        displayPoints[i] = { static_cast<float> (best[i].x), static_cast<float> (best[i].y) };
+    cabinetView.setPhaseAlignmentPoints (displayPoints, static_cast<int> (count));
 }
 
 void CabMicIRAudioProcessorEditor::applyPositionBlend()
