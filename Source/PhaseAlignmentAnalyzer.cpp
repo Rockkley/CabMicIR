@@ -23,7 +23,7 @@ Spectrum makeSpectrum(const PhaseAlignmentAnalyzer::IR& ir) noexcept
     Spectrum spectrum {};
     if (ir.samples == nullptr || ir.sampleCount < 2 || !std::isfinite(ir.sampleRate) || ir.sampleRate <= 0.0)
         return spectrum;
-    const auto duration = std::min(0.020, static_cast<double>(ir.sampleCount) / ir.sampleRate);
+    const auto duration = static_cast<double> (fftSize) / analysisRate;
     for (int k = 0; k <= fftSize / 2; ++k)
     {
         std::complex<double> sum {};
