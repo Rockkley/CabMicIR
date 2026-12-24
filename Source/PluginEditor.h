@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "GUI/CabinetView.h"
+#include "PhaseAlignmentAnalyzer.h"
 #include <array>
 #include <memory>
 
