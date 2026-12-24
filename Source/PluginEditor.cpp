@@ -642,9 +642,17 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     for (int slot = 0; slot < slotCount; ++slot)
     {
         const auto index = static_cast<std::size_t> (slot);
-        const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        const auto* phase = audioProcessor.parameters.getRawParameterValue (prefix + "Phase");
         const auto inverted = phase != nullptr && phase->load() >= 0.5f;
-        const auto* volume = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "VolumeDb");
+        const auto* solo = audioProcessor.parameters.getRawParameterValue (prefix + "Solo");
+        const auto* mute = audioProcessor.parameters.getRawParameterValue (prefix + "Mute");
+        const auto isSolo = solo != nullptr && solo->load() >= 0.5f;
+        const auto isMuted = mute != nullptr && mute->load() >= 0.5f;
+        if (lastPhaseSolo[index] != isSolo || lastPhaseMute[index] != isMuted) phaseAnalysisDirty = true;
+        lastPhaseSolo[index] = isSolo;
+        lastPhaseMute[index] = isMuted;
+        const auto* volume = audioProcessor.parameters.getRawParameterValue (prefix + "VolumeDb");
         const auto volumeDb = volume != nullptr ? volume->load() : 0.0f;
         if (std::abs (lastPhaseVolumeDb[index] - volumeDb) > 0.001f) phaseAnalysisDirty = true;
         lastPhaseVolumeDb[index] = volumeDb;
@@ -928,6 +936,16 @@ void CabMicIRAudioProcessorEditor::updatePhaseAlignment()
     }
 
     std::array<cabmicir::PhaseAlignmentAnalyzer::IR, cabmicir::PhaseAlignmentAnalyzer::maximumIRs> inputs {};
+    bool hasSolo = false;
+    for (int slot = 0; slot < slotCount; ++slot)
+    {
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        const auto* solo = audioProcessor.parameters.getRawParameterValue (prefix + "Solo");
+        const auto* mute = audioProcessor.parameters.getRawParameterValue (prefix + "Mute");
+        hasSolo = hasSolo || (slotResponses[static_cast<std::size_t> (slot)] != nullptr
+                              && solo != nullptr && solo->load() >= 0.5f
+                              && (mute == nullptr || mute->load() < 0.5f));
+    }
     std::size_t found = 0;
     for (int slot = 0; slot < slotCount && found < inputs.size(); ++slot)
     {
@@ -935,8 +953,14 @@ void CabMicIRAudioProcessorEditor::updatePhaseAlignment()
         const auto* response = slotResponses[index].get();
         if (response == nullptr || response->audio.getNumSamples() < 2 || response->audio.getNumChannels() < 1)
             continue;
-        const auto* phase = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "Phase");
-        const auto* volume = audioProcessor.parameters.getRawParameterValue ("irSlot" + juce::String (slot + 1) + "VolumeDb");
+        const auto prefix = "irSlot" + juce::String (slot + 1);
+        const auto* solo = audioProcessor.parameters.getRawParameterValue (prefix + "Solo");
+        const auto* mute = audioProcessor.parameters.getRawParameterValue (prefix + "Mute");
+        const auto isSolo = solo != nullptr && solo->load() >= 0.5f;
+        const auto isMuted = mute != nullptr && mute->load() >= 0.5f;
+        if (isMuted || (hasSolo && ! isSolo)) continue;
+        const auto* phase = audioProcessor.parameters.getRawParameterValue (prefix + "Phase");
+        const auto* volume = audioProcessor.parameters.getRawParameterValue (prefix + "VolumeDb");
         inputs[found++] = {
             response->audio.getReadPointer (0),
             static_cast<std::size_t> (response->audio.getNumSamples()),
