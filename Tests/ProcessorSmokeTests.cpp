@@ -124,7 +124,9 @@ int main()
             {
                 const auto value = audio.getSample (ch, s);
                 allFinite = allFinite && std::isfinite (value);
-                if (block >= 28) peak = std::max (peak, std::abs (value));
+                // The convolution engine crossfades weights and phase over 50 ms.
+                // Ignore the startup ramp and assert cancellation after it has settled.
+                if (block >= 60) peak = std::max (peak, std::abs (value));
             }
     }
     check (allFinite, "parallel IR output contains only finite samples");
