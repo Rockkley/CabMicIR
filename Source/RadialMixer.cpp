@@ -9,7 +9,7 @@ namespace cabmicir
 namespace
 {
 constexpr double pi = 3.14159265358979323846;
-constexpr double microphoneRadius = 0.78;
+constexpr double microphoneRadius = 1.0;
 constexpr double impulseRadius = 0.91;
 constexpr double maximumRadialDistance = microphoneRadius + impulseRadius;
 
