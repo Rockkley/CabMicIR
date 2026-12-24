@@ -363,6 +363,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     phaseThresholdSlider.setSliderStyle (juce::Slider::LinearHorizontal);
     phaseThresholdSlider.setRange (0.0, 90.0, 1.0);
     phaseThresholdSlider.setValue (35.0, juce::dontSendNotification);
+    phaseThresholdAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
+        processor.parameters, "phaseToleranceDegrees", phaseThresholdSlider);
     phaseThresholdSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 18);
     phaseThresholdSlider.setTextValueSuffix ("°");
     phaseThresholdSlider.setColour (juce::Slider::trackColourId, accent);
