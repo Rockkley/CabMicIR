@@ -50,7 +50,7 @@ juce::Point<float> CabinetView::slotPoint (int slot) const
 juce::Point<float> CabinetView::micPoint (int microphoneIndex) const
 {
     const auto centre = fieldCentre();
-    const auto radius = fieldRadius() * 0.78f;
+    const auto radius = fieldRadius();
     const auto prefix = microphoneIndex == 0 ? juce::String ("micA") : juce::String ("micB");
     const auto* xParameter = parameters.getRawParameterValue (prefix + "X");
     const auto* yParameter = parameters.getRawParameterValue (prefix + "Y");
@@ -188,7 +188,7 @@ void CabinetView::paint (juce::Graphics& g)
     {
         const auto& candidate = phaseAlignmentPoints[static_cast<std::size_t>(i)];
         const juce::Point<float> point {
-            centre.x + candidate.x / 0.78f * radius,
+            centre.x + candidate.x * radius,
             centre.y + candidate.y / 0.78f * radius
         };
         const auto size = 10.0f - std::min (3.0f, static_cast<float> (i) * 0.25f);
@@ -321,7 +321,7 @@ void CabinetView::setParameter (const juce::String& id, float value)
 void CabinetView::updateMicFromPoint (int microphoneIndex, juce::Point<float> point)
 {
     const auto centre = fieldCentre();
-    const auto maxRadius = fieldRadius() * 0.78f;
+    const auto maxRadius = fieldRadius();
     auto delta = point - centre;
     const auto distance = delta.getDistanceFromOrigin();
     if (distance > maxRadius && distance > 0.0f)
