@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, release/cabmicir-solo-0.3.0 ]
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, release/cabmicir-solo-0.3.0 ]
   pull_request:
   workflow_dispatch:
 
