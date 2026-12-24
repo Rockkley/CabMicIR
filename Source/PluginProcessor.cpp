@@ -476,9 +476,12 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
                 irSlotMuteParameters[static_cast<std::size_t> (slot)], 0.0f) >= 0.5f;
         }
 
+        // The UI and RadialMixer now use the full unit-radius field.
+        // Retaining the legacy 0.78 multiplier here compressed every DSP
+        // position toward the centre and prevented the mic reaching the rim.
         const auto microphonePoint = cabmicir::RadialMixer::Point {
-            (static_cast<double> (micX) / 50.0 - 1.0) * 0.78,
-            (static_cast<double> (micY) / 50.0 - 1.0) * 0.78
+            static_cast<double> (micX) / 50.0 - 1.0,
+            static_cast<double> (micY) / 50.0 - 1.0
         };
         const auto spatialResults = cabmicir::RadialMixer::calculate (
             microphonePoint, controls, spatialSettings);
