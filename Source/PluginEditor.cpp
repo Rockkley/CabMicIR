@@ -1004,7 +1004,7 @@ void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
     {
         const auto& candidate = phaseCandidates[static_cast<std::size_t> (i)];
         const auto label = juce::String (i + 1) + "  ·  " + juce::String (candidate.phaseDeviationDegrees, 1)
-                         + "° phase error  ·  " + juce::String (candidate.score * 100.0, 0) + "% coherence";
+                         + "° deviation  ·  " + juce::String (candidate.score * 100.0, 0) + "% coherence";
         phaseCandidateList.addItem (label, i + 1);
     }
     if (phaseCandidateCount > 0)
