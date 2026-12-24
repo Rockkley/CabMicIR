@@ -49,7 +49,7 @@ Spectrum makeSpectrum(const PhaseAlignmentAnalyzer::IR& ir) noexcept
 
 double measureLoudness(const PhaseAlignmentAnalyzer::IR& ir) noexcept
 {
-    if (ir.samples == nullptr || ir.sampleCount == 0) return 0.0;
+    if (ir.samples == nullptr || ir.sampleCount == 0 || ! std::isfinite (ir.sampleRate) || ir.sampleRate <= 0.0) return 0.0;
     const auto count = std::min (ir.sampleCount, static_cast<std::size_t> (ir.sampleRate * 0.1));
     if (count == 0) return 0.0;
     double energy = 0.0;
