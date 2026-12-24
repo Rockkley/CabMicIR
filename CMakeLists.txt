@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.8.1 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.9.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -75,6 +75,8 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/ConvolutionEngine.h
             Source/RadialMixer.cpp
             Source/RadialMixer.h
+            Source/PhaseAlignmentAnalyzer.cpp
+            Source/PhaseAlignmentAnalyzer.h
             Source/FractionalDelay.cpp
             Source/FractionalDelay.h
             Source/GUI/CabinetView.cpp
