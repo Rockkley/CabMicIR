@@ -744,7 +744,7 @@ void CabMicIRAudioProcessorEditor::paint (juce::Graphics& g)
 void CabMicIRAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
-    auto header = area.removeFromTop (48);
+    auto header = area.removeFromTop (64);
     titleLabel.setBounds (header.removeFromLeft (230));
 
     // Keep the two global rotary controls in the header, immediately before
