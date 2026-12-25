@@ -237,7 +237,7 @@ float defaultAngleForSlot (int slot)
 CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcessor& processor)
     : juce::AudioProcessorEditor (&processor), audioProcessor (processor), cabinetView (processor.parameters)
 {
-    titleLabel.setText ("CabMicIR Solo", juce::dontSendNotification);
+    titleLabel.setText ("CabMicIR Spatial", juce::dontSendNotification);
     titleLabel.setFont (juce::Font (25.0f, juce::Font::bold));
     titleLabel.setColour (juce::Label::textColourId, foreground);
     addAndMakeVisible (titleLabel);
@@ -752,11 +752,11 @@ void CabMicIRAudioProcessorEditor::resized()
     auto scaleArea = header.removeFromRight (3 * 58 + 2 * 5);
     for (auto& button : scaleButtons)
         button.setBounds (scaleArea.removeFromLeft (58).reduced (2, 7));
-    auto globalKnobs = header.removeFromRight (2 * 104 + 8);
-    auto wetGroup = globalKnobs.removeFromLeft (104).reduced (3, 0);
+    auto globalKnobs = header.removeFromRight (2 * 118 + 8);
+    auto wetGroup = globalKnobs.removeFromLeft (118).reduced (3, 0);
     wetLabel.setBounds (wetGroup.removeFromTop (14));
     wetSlider.setBounds (wetGroup.reduced (12, 0));
-    auto outputGroup = globalKnobs.removeFromLeft (104).reduced (3, 0);
+    auto outputGroup = globalKnobs.removeFromLeft (118).reduced (3, 0);
     outputLabel.setBounds (outputGroup.removeFromTop (14));
     outputSlider.setBounds (outputGroup.reduced (12, 0));
 
@@ -1043,7 +1043,7 @@ void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
     phaseThresholdLabel.setVisible (enabled);
     phaseThresholdSlider.setVisible (enabled);
     if (phaseCandidateCount > 0)
-        phaseCandidateList.setButtonText ("Position " + juce::String (selectedPhaseCandidate + 1) + "  ▾");
+        phaseCandidateList.setButtonText ("Position " + juce::String (selectedPhaseCandidate + 1));
     else
         phaseCandidateList.setButtonText ("No positions meet the current tolerance");
     previousPhaseButton.setEnabled (enabled && phaseCandidateCount > 1);
@@ -1067,7 +1067,7 @@ void CabMicIRAudioProcessorEditor::moveMicToPhaseCandidate (int index)
         }
     lastMicX[0] = x;
     lastMicY[0] = y;
-    phaseCandidateList.setButtonText ("Position " + juce::String (index + 1) + "  ▾");
+    phaseCandidateList.setButtonText ("Position " + juce::String (index + 1));
     cabinetView.repaint();
     applyPositionBlend();
 }
