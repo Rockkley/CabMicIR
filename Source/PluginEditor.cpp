@@ -82,7 +82,8 @@ public:
         g.setColour (colour);
         auto b = button.getLocalBounds().toFloat().reduced (5.0f);
 
-        if (id == "randomize" || id == "evenly" || id == "distanceGain" || id == "distanceDelay" || id == "names" || id == "levels")
+        if (id == "randomize" || id == "evenly" || id == "distanceGain" || id == "distanceDelay"
+            || id == "names" || id == "levels" || id == "previousPhase" || id == "nextPhase")
         {
             auto iconArea = b.removeFromTop (b.getHeight() * 0.58f);
             const auto cx = iconArea.getCentreX(), cy = iconArea.getCentreY();
@@ -107,6 +108,15 @@ public:
                 g.fillRoundedRectangle (cx - 9.0f, cy + 1.0f, 4.0f, 8.0f, 1.0f);
                 g.fillRoundedRectangle (cx - 2.0f, cy - 5.0f, 4.0f, 14.0f, 1.0f);
                 g.fillRoundedRectangle (cx + 5.0f, cy - 11.0f, 4.0f, 20.0f, 1.0f);
+            }
+            else if (id == "previousPhase" || id == "nextPhase")
+            {
+                const auto direction = id == "previousPhase" ? -1.0f : 1.0f;
+                const auto tipX = cx + direction * 8.0f;
+                const auto tailX = cx - direction * 8.0f;
+                g.drawLine (tailX, cy, tipX, cy, 2.0f);
+                g.drawLine (tipX - direction * 5.0f, cy - 5.0f, tipX, cy, 2.0f);
+                g.drawLine (tipX - direction * 5.0f, cy + 5.0f, tipX, cy, 2.0f);
             }
             else if (id == "distanceGain")
             {
@@ -148,7 +158,10 @@ public:
             {
                 g.setFont (juce::Font (10.0f, juce::Font::bold));
                 const auto caption = id == "randomize" ? "Randomize"
-                        : (id == "evenly" ? "Evenly Space" : (id == "names" ? "Names" : "Levels"));
+                        : (id == "evenly" ? "Evenly Space"
+                        : (id == "names" ? "Names"
+                        : (id == "levels" ? "Levels"
+                        : (id == "previousPhase" ? "Previous" : "Next"))));
                 g.drawFittedText (caption, b.toNearestInt(), juce::Justification::centred, 1);
             }
             return;
@@ -339,6 +352,10 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     distanceModeAttachments[1] = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processor.parameters, "distanceDelayEnabled", distanceDelayButton);
 
+    previousPhaseButton.setComponentID ("previousPhase");
+    nextPhaseButton.setComponentID ("nextPhase");
+    previousPhaseButton.setLookAndFeel (&iconButtonLookAndFeel);
+    nextPhaseButton.setLookAndFeel (&iconButtonLookAndFeel);
     previousPhaseButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     nextPhaseButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
     previousPhaseButton.setColour (juce::TextButton::textColourOffId, foreground);
@@ -348,12 +365,27 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     addAndMakeVisible (previousPhaseButton);
     addAndMakeVisible (nextPhaseButton);
 
-    phaseCandidateList.setTextWhenNothingSelected ("No suggested positions");
-    phaseCandidateList.onChange = [this]
+    phaseCandidateList.setComponentID ("phaseCandidates");
+    phaseCandidateList.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff29333d));
+    phaseCandidateList.setColour (juce::TextButton::textColourOffId, foreground);
+    phaseCandidateList.onClick = [this]
     {
-        const auto selected = phaseCandidateList.getSelectedId() - 1;
-        if (selected >= 0 && selected < phaseCandidateCount)
-            moveMicToPhaseCandidate (selected);
+        if (phaseCandidateCount <= 0) return;
+        juce::PopupMenu menu;
+        for (int i = 0; i < phaseCandidateCount; ++i)
+        {
+            const auto& candidate = phaseCandidates[static_cast<std::size_t> (i)];
+            const auto label = juce::String (i + 1) + "  ·  "
+                + juce::String (candidate.phaseDeviationDegrees, 1) + "° deviation  ·  "
+                + juce::String (candidate.score * 100.0, 0) + "% coherence";
+            menu.addItem (i + 1, label, true, i == selectedPhaseCandidate);
+        }
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&phaseCandidateList),
+            [this] (int result)
+            {
+                if (result > 0)
+                    moveMicToPhaseCandidate (result - 1);
+            });
     };
     addAndMakeVisible (phaseCandidateList);
 
@@ -714,37 +746,53 @@ void CabMicIRAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (16);
     auto header = area.removeFromTop (48);
     titleLabel.setBounds (header.removeFromLeft (230));
+
+    // Keep the two global rotary controls in the header, immediately before
+    // the scale selector, so they remain visible at every editor size.
     auto scaleArea = header.removeFromRight (3 * 58 + 2 * 5);
     for (auto& button : scaleButtons)
         button.setBounds (scaleArea.removeFromLeft (58).reduced (2, 7));
-    scaleArea.removeFromLeft (5);
-    scaleArea.removeFromLeft (5);
+    auto globalKnobs = header.removeFromRight (2 * 104 + 8);
+    auto wetGroup = globalKnobs.removeFromLeft (104).reduced (3, 0);
+    wetLabel.setBounds (wetGroup.removeFromTop (14));
+    wetSlider.setBounds (wetGroup.reduced (12, 0));
+    auto outputGroup = globalKnobs.removeFromLeft (104).reduced (3, 0);
+    outputLabel.setBounds (outputGroup.removeFromTop (14));
+    outputSlider.setBounds (outputGroup.reduced (12, 0));
 
     auto footer = area.removeFromBottom (112);
     auto candidateRow = footer.removeFromTop (48).reduced (1, 2);
-    previousPhaseButton.setBounds (candidateRow.removeFromLeft (124).reduced (2, 1));
-    phaseCandidateList.setBounds (candidateRow.removeFromLeft (260).reduced (2, 1));
-    nextPhaseButton.setBounds (candidateRow.removeFromLeft (124).reduced (2, 1));
+    previousPhaseButton.setBounds (candidateRow.removeFromLeft (104).reduced (2, 1));
+    phaseCandidateList.setBounds (candidateRow.removeFromLeft (300).reduced (2, 1));
+    nextPhaseButton.setBounds (candidateRow.removeFromLeft (104).reduced (2, 1));
     phaseThresholdLabel.setBounds (candidateRow.removeFromLeft (112).reduced (4, 1));
     phaseThresholdSlider.setBounds (candidateRow.reduced (4, 1));
     auto rightPanel = area.removeFromRight (420).reduced (8, 2);
+
+    // Compact square view toggles sit in a dedicated strip to the left of
+    // the circular cabinet field, directly below the title row.
+    auto viewControls = area.removeFromLeft (54);
+    auto namesBounds = viewControls.removeFromTop (48);
+    namesButton.setBounds (namesBounds.withSizeKeepingCentre (44, 44));
+    auto levelsBounds = viewControls.removeFromTop (48);
+    levelsButton.setBounds (levelsBounds.withSizeKeepingCentre (44, 44));
     cabinetView.setBounds (area.reduced (3, 4));
 
-    auto rightHeader = rightPanel.removeFromTop (30);
+    auto rightHeader = rightPanel.removeFromTop (28);
     slotHeading.setBounds (rightHeader);
 
-    auto distributionRow = rightPanel.removeFromTop (40).reduced (1, 2);
+    auto distributionRow = rightPanel.removeFromTop (36).reduced (1, 1);
     randomizeIRButton.setBounds (distributionRow.removeFromLeft (distributionRow.getWidth() / 2).reduced (2, 0));
     evenlySpaceIRButton.setBounds (distributionRow.reduced (2, 0));
 
-    auto distanceModeRow = rightPanel.removeFromTop (40).reduced (1, 2);
+    auto distanceModeRow = rightPanel.removeFromTop (36).reduced (1, 1);
     distanceGainButton.setBounds (distanceModeRow.removeFromLeft (distanceModeRow.getWidth() / 2).reduced (2, 0));
     distanceDelayButton.setBounds (distanceModeRow.reduced (2, 0));
 
     for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
-        auto titleRow = rightPanel.removeFromTop (25).reduced (1, 1);
+        auto titleRow = rightPanel.removeFromTop (23).reduced (1, 1);
         clearButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         loadButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
         slotPhaseButtons[index].setBounds (titleRow.removeFromRight (25).reduced (1, 1));
@@ -753,7 +801,7 @@ void CabMicIRAudioProcessorEditor::resized()
         slotPanSliders[index].setBounds (titleRow.removeFromRight (94).reduced (1, 1));
         slotLabels[index].setBounds (titleRow.reduced (2, 0));
 
-        auto controlsRow = rightPanel.removeFromTop (48).reduced (1, 0);
+        auto controlsRow = rightPanel.removeFromTop (44).reduced (1, 0);
         const std::array<juce::Slider*, 3> controls {
             &slotVolumeSliders[index], &slotLowPassSliders[index], &slotHighPassSliders[index]
         };
@@ -766,19 +814,9 @@ void CabMicIRAudioProcessorEditor::resized()
         }
     }
 
-    auto globalRow = footer.reduced (0, 2);
-    auto wetGroup = globalRow.removeFromLeft (190);
-    wetLabel.setBounds (wetGroup.removeFromTop (20));
-    wetSlider.setBounds (wetGroup.reduced (18, 0));
-    auto outputGroup = globalRow.removeFromLeft (190);
-    outputLabel.setBounds (outputGroup.removeFromTop (20));
-    outputSlider.setBounds (outputGroup.reduced (18, 0));
-
-    auto viewModes = globalRow.removeFromLeft (156).reduced (2, 17);
-    namesButton.setBounds (viewModes.removeFromLeft (viewModes.getWidth() / 2).reduced (2, 0));
-    levelsButton.setBounds (viewModes.reduced (2, 0));
-
-    auto addRow = rightPanel.removeFromBottom (30).reduced (1, 1);
+    // Reserve a stable-height action row; do not let the scale-dependent
+    // layout compress the Add IR target into a thin strip.
+    auto addRow = rightPanel.removeFromBottom (38).reduced (1, 2);
     addIRButton.setBounds (addRow);
 
 }
@@ -1004,18 +1042,10 @@ void CabMicIRAudioProcessorEditor::refreshPhaseCandidateControls()
     phaseCandidateList.setVisible (enabled);
     phaseThresholdLabel.setVisible (enabled);
     phaseThresholdSlider.setVisible (enabled);
-    phaseCandidateList.setTextWhenNothingSelected (
-        phaseCandidateCount > 0 ? "Select a suggested position" : "No positions meet the current tolerance");
-    phaseCandidateList.clear (juce::dontSendNotification);
-    for (int i = 0; i < phaseCandidateCount; ++i)
-    {
-        const auto& candidate = phaseCandidates[static_cast<std::size_t> (i)];
-        const auto label = juce::String (i + 1) + "  ·  " + juce::String (candidate.phaseDeviationDegrees, 1)
-                         + "° deviation  ·  " + juce::String (candidate.score * 100.0, 0) + "% coherence";
-        phaseCandidateList.addItem (label, i + 1);
-    }
     if (phaseCandidateCount > 0)
-        phaseCandidateList.setSelectedId (selectedPhaseCandidate + 1, juce::dontSendNotification);
+        phaseCandidateList.setButtonText ("Position " + juce::String (selectedPhaseCandidate + 1) + "  ▾");
+    else
+        phaseCandidateList.setButtonText ("No positions meet the current tolerance");
     previousPhaseButton.setEnabled (enabled && phaseCandidateCount > 1);
     nextPhaseButton.setEnabled (enabled && phaseCandidateCount > 1);
     phaseCandidateList.setEnabled (enabled && phaseCandidateCount > 0);
@@ -1037,7 +1067,7 @@ void CabMicIRAudioProcessorEditor::moveMicToPhaseCandidate (int index)
         }
     lastMicX[0] = x;
     lastMicY[0] = y;
-    phaseCandidateList.setSelectedId (index + 1, juce::dontSendNotification);
+    phaseCandidateList.setButtonText ("Position " + juce::String (index + 1) + "  ▾");
     cabinetView.repaint();
     applyPositionBlend();
 }
