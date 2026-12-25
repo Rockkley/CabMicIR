@@ -816,7 +816,7 @@ void CabMicIRAudioProcessorEditor::resized()
 
     // Reserve a stable-height action row; do not let the scale-dependent
     // layout compress the Add IR target into a thin strip.
-    auto addRow = rightPanel.removeFromBottom (38).reduced (1, 2);
+    auto addRow = rightPanel.removeFromBottom (46).reduced (1, 2);
     addIRButton.setBounds (addRow);
 
 }
