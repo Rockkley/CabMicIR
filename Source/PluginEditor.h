@@ -39,8 +39,8 @@ private:
     cabmicir::CabinetView cabinetView;
 
     juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel, phaseThresholdLabel;
-    juce::TextButton previousPhaseButton { "← Предыдущая" }, nextPhaseButton { "Следующая →" };
-    juce::ComboBox phaseCandidateList;
+    juce::TextButton previousPhaseButton { "Previous" }, nextPhaseButton { "Next" };
+    juce::TextButton phaseCandidateList { "Choose position" };
     juce::Slider phaseThresholdSlider;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> phaseThresholdAttachment;
     juce::TextButton addIRButton { "＋  Add IR" };
