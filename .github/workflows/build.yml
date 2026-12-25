@@ -81,7 +81,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Solo.vst3" 2>&1)
+          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Spatial.vst3" 2>&1)
           status=$?
           set -e
           printf '%s\n' "$output"
@@ -113,7 +113,7 @@ jobs:
       - name: Upload plugin artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: CabMicIR-${{ matrix.os }}
+          name: CabMicIR-Spatial-${{ matrix.os }}
           path: build/CabMicIR_artefacts/Release/
           if-no-files-found: error
           retention-days: 14
