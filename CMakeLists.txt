@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.10.0 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.10.1 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -43,10 +43,10 @@ if(CABMICIR_BUILD_PLUGIN)
 
     juce_add_plugin(CabMicIR
         COMPANY_NAME                "CabMicIR"
-        BUNDLE_ID                   "org.cabmicir.solo.plugin"
+        BUNDLE_ID                   "org.cabmicir.spatial.plugin"
         PLUGIN_MANUFACTURER_CODE    CmIr
-        PLUGIN_CODE                 CbSl
-        PRODUCT_NAME                "CabMicIR Solo"
+        PLUGIN_CODE                 CbS2
+        PRODUCT_NAME                "CabMicIR Spatial"
         DESCRIPTION                 "Single-microphone spatial guitar cabinet impulse response convolution"
         FORMATS                     ${CABMICIR_FORMATS}
         IS_SYNTH                    FALSE
@@ -169,7 +169,7 @@ if(BUILD_TESTING)
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
-            JucePlugin_Name="CabMicIR"
+            JucePlugin_Name="CabMicIR Spatial"
         )
         target_link_libraries(CabMicIRProcessorSmokeTests PRIVATE
             CabMicIR
