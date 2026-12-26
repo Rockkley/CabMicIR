@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, feature/phase-alignment-navigation, fix/spatial-identity-ui-0.10.1, release/cabmicir-solo-0.3.0 ]
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, feature/phase-alignment-navigation, fix/spatial-identity-ui-0.10.1, feature/volume-driven-wave-guides, release/cabmicir-solo-0.3.0 ]
   pull_request:
   workflow_dispatch:
 
@@ -108,7 +108,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Solo.vst3"
+          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Spatial.vst3"
 
       - name: Upload plugin artifacts
         uses: actions/upload-artifact@v6
