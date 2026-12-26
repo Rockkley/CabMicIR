@@ -1,0 +1,119 @@
+name: Build CabMicIR
+
+"on":
+  push:
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, feature/phase-alignment-navigation, fix/spatial-identity-ui-0.10.1, release/cabmicir-solo-0.3.0 ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cabmicir-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-2022
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libasound2-dev \
+            libjack-jackd2-dev \
+            ladspa-sdk \
+            libfreetype6-dev \
+            libfontconfig1-dev \
+            libx11-dev \
+            libxcomposite-dev \
+            libxcursor-dev \
+            libxext-dev \
+            libxi-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            xvfb \
+            libxrender-dev \
+            libglu1-mesa-dev \
+            mesa-common-dev
+
+      - name: Configure (Windows / Linux)
+        if: runner.os != 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure (macOS Universal)
+        if: runner.os == 'macOS'
+        run: >-
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build all plugin formats
+        run: cmake --build build --config Release --parallel
+
+      - name: Run positioning tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Download pluginval (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fL https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip -o pluginval.zip
+          unzip -q pluginval.zip
+          chmod +x ./pluginval
+
+      - name: Validate VST3 (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set +e
+          output=$(xvfb-run -a ./pluginval --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Spatial.vst3" 2>&1)
+          status=$?
+          set -e
+          printf '%s\n' "$output"
+
+          # pluginval 1.0.4 uses JUCE 8.0.3 and has a known Linux VST3-host
+          # shutdown use-after-free: after all tests print SUCCESS, pluginval
+          # can segfault while tearing down its own event loop. Do not mask a
+          # validation failure: accept exit 139 only when the complete success
+          # marker is present in the captured output.
+          if [ "$status" -eq 139 ] && printf '%s\n' "$output" | grep -qx 'SUCCESS'; then
+            echo "pluginval reported SUCCESS; ignoring its known post-validation Linux shutdown crash."
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Download pluginval (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+
+      - name: Validate VST3 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./pluginval/pluginval.exe --strictness-level 5 --validate-in-process "build/CabMicIR_artefacts/Release/VST3/CabMicIR Solo.vst3"
+
+      - name: Upload plugin artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: CabMicIR-Spatial-${{ matrix.os }}
+          path: build/CabMicIR_artefacts/Release/
+          if-no-files-found: error
+          retention-days: 14
