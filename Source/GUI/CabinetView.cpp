@@ -126,16 +126,23 @@ void CabinetView::paint (juce::Graphics& g)
             // and stronger signals produce a more pronounced spatial wave.
             constexpr int segments = 56;
             constexpr float waveCycles = 5.5f;
-            const auto direction = (mic - start).getNormalised();
+            const auto axis = mic - start;
+            const auto axisLength = axis.getDistanceFromOrigin();
+            const auto direction = axisLength > 0.001f
+                ? axis / axisLength
+                : juce::Point<float> (1.0f, 0.0f);
             const juce::Point<float> perpendicular { -direction.y, direction.x };
-            const auto maxAmplitude = juce::jmin (14.0f, start.getDistanceFrom (mic) * 0.045f);
+            const auto maxAmplitude = juce::jmin (14.0f, axisLength * 0.045f);
             const auto amplitude = maxAmplitude * level;
             const auto phaseOffset = levelAnimationPhase * juce::MathConstants<float>::twoPi;
             const auto wavePoint = [&] (float t)
             {
                 const auto angle = t * waveCycles * juce::MathConstants<float>::twoPi + phaseOffset;
-                const auto displacement = std::sin (angle) * amplitude;
-                return start + (mic - start) * t + perpendicular * displacement;
+                // Fade the wave to zero at both endpoints so it remains attached
+                // to the IR source and microphone marker throughout the animation.
+                const auto envelope = std::sin (t * juce::MathConstants<float>::pi);
+                const auto displacement = std::sin (angle) * amplitude * envelope;
+                return start + axis * t + perpendicular * displacement;
             };
 
             juce::Path wavePath;
