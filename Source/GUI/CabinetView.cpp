@@ -460,8 +460,22 @@ void CabinetView::advanceViewModeAnimations()
 void CabinetView::setSlotLevel (int slot, float level)
 {
     if (slot < 0 || slot >= 8) return;
-    slotLevels[static_cast<std::size_t> (slot)] =
-        std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+
+    auto& displayedLevel = slotLevels[static_cast<std::size_t> (slot)];
+    const auto targetLevel = std::isfinite (level)
+        ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+
+    // Audio-thread meter atomics can briefly read as zero while a new DSP block
+    // is being published. Smooth the UI envelope asymmetrically so those
+    // one-frame gaps do not collapse the wave, while real silence fades out.
+    constexpr float attackSmoothing = 0.45f;
+    constexpr float releaseSmoothing = 0.10f;
+    const auto smoothing = targetLevel > displayedLevel
+        ? attackSmoothing : releaseSmoothing;
+    displayedLevel += (targetLevel - displayedLevel) * smoothing;
+
+    if (std::abs (displayedLevel - targetLevel) < 0.001f)
+        displayedLevel = targetLevel;
 }
 
 void CabinetView::setPhaseAlignmentPoints (const std::array<juce::Point<float>, 10>& points, int count)
