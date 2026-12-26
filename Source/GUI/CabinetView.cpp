@@ -121,9 +121,32 @@ void CabinetView::paint (juce::Graphics& g)
             if (level > 0.85f)
                 meterColour = juce::Colour (0xffffd15c).interpolatedWith (
                     juce::Colour (0xffff5d62), juce::jlimit (0.0f, 1.0f, (level - 0.85f) / 0.15f));
+            // The guide is a sampled sine wave around the IR-to-microphone axis.
+            // Its amplitude follows the measured level, so silence stays straight
+            // and stronger signals produce a more pronounced spatial wave.
+            constexpr int segments = 56;
+            constexpr float waveCycles = 5.5f;
+            const auto direction = (mic - start).getNormalised();
+            const juce::Point<float> perpendicular { -direction.y, direction.x };
+            const auto maxAmplitude = juce::jmin (14.0f, start.getDistanceFrom (mic) * 0.045f);
+            const auto amplitude = maxAmplitude * level;
+            const auto phaseOffset = levelAnimationPhase * juce::MathConstants<float>::twoPi;
+            const auto wavePoint = [&] (float t)
+            {
+                const auto angle = t * waveCycles * juce::MathConstants<float>::twoPi + phaseOffset;
+                const auto displacement = std::sin (angle) * amplitude;
+                return start + (mic - start) * t + perpendicular * displacement;
+            };
+
+            juce::Path wavePath;
+            wavePath.startNewSubPath (wavePoint (0.0f));
+            for (int segment = 1; segment <= segments; ++segment)
+                wavePath.lineTo (wavePoint (static_cast<float> (segment) / static_cast<float> (segments)));
+
             g.setColour (meterColour.withAlpha ((0.18f + 0.30f * level) * levelsOpacity));
-            g.drawLine (start.x, start.y, mic.x, mic.y, 5.0f);
-            constexpr int segments = 28;
+            g.strokePath (wavePath, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved,
+                                                           juce::PathStrokeType::rounded));
+
             for (int segment = 0; segment < segments; ++segment)
             {
                 const auto t0 = static_cast<float> (segment) / static_cast<float> (segments);
@@ -135,8 +158,8 @@ void CabinetView::paint (juce::Graphics& g)
                 const auto brightness = 0.22f + level * 0.35f + pulse * (0.25f + level * 0.75f);
                 const auto colour = meterColour.interpolatedWith (juce::Colours::white,
                     juce::jlimit (0.0f, 0.92f, brightness));
-                const auto p0 = start + (mic - start) * t0;
-                const auto p1 = start + (mic - start) * t1;
+                const auto p0 = wavePoint (t0);
+                const auto p1 = wavePoint (t1);
                 g.setColour (colour.withAlpha ((0.30f + 0.70f * level) * levelsOpacity));
                 g.drawLine (p0.x, p0.y, p1.x, p1.y, 2.2f + level * 1.2f);
             }
