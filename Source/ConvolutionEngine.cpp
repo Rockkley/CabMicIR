@@ -79,6 +79,67 @@ bool ConvolutionEngine::setImpulseResponses (const std::vector<WeightedImpulseRe
     }
     return true;
 }
+
+bool ConvolutionEngine::prepareImpulseResponseSet (
+    const std::vector<WeightedImpulseResponse>& responses,
+    PreparedImpulseResponseSet& destination)
+{
+    if (responses.size() > maximumSimultaneousIRs)
+        return false;
+
+    double totalWeight = 0.0;
+    for (const auto& response : responses)
+    {
+        if (response.audio.getNumSamples() <= 0 || response.audio.getNumChannels() < 1
+            || response.audio.getNumChannels() > 2 || ! std::isfinite (response.sampleRate)
+            || response.sampleRate <= 0.0 || ! std::isfinite (response.weight) || response.weight < 0.0f)
+            return false;
+        totalWeight += response.weight;
+    }
+    if (! responses.empty() && (! std::isfinite (totalWeight) || totalWeight <= 0.0))
+        return false;
+
+    destination.count = responses.size();
+    for (std::size_t i = 0; i < responses.size(); ++i)
+    {
+        const auto& response = responses[i];
+        auto& buffer = destination.audio[i];
+        buffer.setSize (response.audio.getNumChannels(), response.audio.getNumSamples(), false, false, true);
+        for (int channel = 0; channel < response.audio.getNumChannels(); ++channel)
+            buffer.copyFrom (channel, 0, response.audio, channel, 0, response.audio.getNumSamples());
+        destination.sampleRates[i] = response.sampleRate;
+        destination.stereo[i] = response.audio.getNumChannels() == 2;
+        destination.weights[i] = static_cast<float> (static_cast<double> (response.weight) / totalWeight);
+    }
+    for (std::size_t i = responses.size(); i < maximumSimultaneousIRs; ++i)
+    {
+        destination.audio[i].setSize (0, 0);
+        destination.sampleRates[i] = 0.0;
+        destination.weights[i] = 0.0f;
+        destination.stereo[i] = false;
+    }
+    return true;
+}
+
+void ConvolutionEngine::setPreparedImpulseResponses (PreparedImpulseResponseSet& prepared) noexcept
+{
+    for (auto& slot : slots)
+        slot->targetWeight.store (0.0f, std::memory_order_release);
+
+    const auto count = std::min (prepared.count, maximumSimultaneousIRs);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        // JUCE documents this rvalue overload as wait-free and specifically
+        // intended to transfer a preallocated IR buffer from the audio thread.
+        slots[i]->convolver.loadImpulseResponse (std::move (prepared.audio[i]),
+            prepared.sampleRates[i],
+            prepared.stereo[i] ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+            juce::dsp::Convolution::Trim::no,
+            juce::dsp::Convolution::Normalise::no);
+        slots[i]->targetWeight.store (prepared.weights[i], std::memory_order_release);
+    }
+    prepared.count = 0;
+}
 void ConvolutionEngine::setTargetWeights (const std::vector<float>& weights) noexcept
 {
     const auto count = std::min (weights.size(), slots.size());
