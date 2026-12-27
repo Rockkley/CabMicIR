@@ -421,8 +421,14 @@ void CabMicIRAudioProcessor::setMicIRSlotIndices (int microphoneIndex, const std
 {
     if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
         return;
+    const auto index = static_cast<std::size_t> (microphoneIndex);
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
-    savedIRSlotIndices[static_cast<std::size_t> (microphoneIndex)] = slotIndices;
+    savedIRSlotIndices[index] = slotIndices;
+    for (std::size_t i = 0; i < activeIRSlotIndices[index].size(); ++i)
+    {
+        const auto slot = i < slotIndices.size() ? slotIndices[i] : static_cast<int> (i);
+        activeIRSlotIndices[index][i].store (slot, std::memory_order_release);
+    }
 }
 
 void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
