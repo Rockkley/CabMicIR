@@ -7,7 +7,16 @@
 #include <vector>
 namespace cabmicir {
 struct WeightedImpulseResponse { juce::AudioBuffer<float> audio; double sampleRate = 44100.0; float weight = 0.0f; juce::String id; };
-/** Fixed-capacity pool of partitioned convolvers. Load/update IRs off the audio thread. */
+struct PreparedImpulseResponseSet
+{
+    std::array<juce::AudioBuffer<float>, 8> audio;
+    std::array<double, 8> sampleRates {};
+    std::array<float, 8> weights {};
+    std::array<bool, 8> stereo {};
+    std::size_t count = 0;
+};
+/** Fixed-capacity pool of partitioned convolvers. */
+
 class ConvolutionEngine {
 public:
     static constexpr std::size_t maximumSimultaneousIRs = 8;
@@ -17,6 +26,11 @@ public:
     void prepare (double sampleRate, int maximumBlockSize, int channels, double crossfadeTimeMs = 50.0);
     void reset() noexcept;
     bool setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses);
+    /** Build this payload on a control thread, then consume it from process(). */
+    static bool prepareImpulseResponseSet (const std::vector<WeightedImpulseResponse>& responses,
+                                           PreparedImpulseResponseSet& destination);
+    /** Wait-free handoff to JUCE Convolution; call only from the audio thread. */
+    void setPreparedImpulseResponses (PreparedImpulseResponseSet& prepared) noexcept;
     void setTargetWeights (const std::vector<float>& weights) noexcept;
     void setTargetWeights (const std::array<float, maximumSimultaneousIRs>& weights, std::size_t count) noexcept;
     void setTargetSlotMix (std::size_t slot, float gain, double delayMs, float pan = 0.0f, bool invertPhase = false,
