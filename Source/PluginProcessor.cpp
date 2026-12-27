@@ -404,7 +404,8 @@ void CabMicIRAudioProcessor::setMicIRFileAngles (int microphoneIndex, const std:
         const auto angle = angles[i];
         const auto safeAngle = std::isfinite (angle) ? std::fmod (angle + 3600.0f, 360.0f) : 0.0f;
         stored.push_back (safeAngle);
-        activeIRSlotAngles[static_cast<std::size_t> (microphoneIndex)][i].store (safeAngle, std::memory_order_release);
+        if (i < activeIRSlotAngles[static_cast<std::size_t> (microphoneIndex)].size())
+            activeIRSlotAngles[static_cast<std::size_t> (microphoneIndex)][i].store (safeAngle, std::memory_order_release);
     }
 }
 
@@ -785,7 +786,7 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
                 formatManager.registerBasicFormats();
                 std::vector<cabmicir::WeightedImpulseResponse> restoredResponses;
                 std::vector<int> restoredSlotIndices;
-                for (int slot = 0; slot < microphoneCount * 0 + 8; ++slot)
+                for (int slot = 0; slot < 8; ++slot)
                 {
                     const auto micIndex = static_cast<std::size_t> (0);
                     if (static_cast<std::size_t> (slot) >= restoredPaths[micIndex].size())
@@ -814,13 +815,14 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
                     restoredSlotIndices.push_back (slot);
                 }
 
+                // Publish slot geometry before publishing the active response count.
+                setMicIRSlotIndices (0, restoredSlotIndices);
+                setMicIRFileAngles (0, restoredAngles[0]);
+                setMicIRFilePaths (0, restoredPaths[0]);
                 if (restoredResponses.empty())
                     clearMicImpulseResponses (0);
                 else
                     setMicImpulseResponses (0, restoredResponses);
-                setMicIRSlotIndices (0, restoredSlotIndices);
-                setMicIRFilePaths (0, restoredPaths[0]);
-                setMicIRFileAngles (0, restoredAngles[0]);
             }
         }
     }
