@@ -940,16 +940,23 @@ void CabMicIRAudioProcessorEditor::rebuildImpulseSet()
 
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
-        // Publish the metadata first; setMicImpulseResponses publishes the new
-        // active response count last, so processBlock never observes a partial layout.
-        audioProcessor.setMicIRSlotIndices (microphoneIndex, responseSlots);
-        audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
-        audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
         if (responses.empty())
+        {
             audioProcessor.clearMicImpulseResponses (microphoneIndex);
-        else if (! audioProcessor.setMicImpulseResponses (microphoneIndex, responses))
-            statusLabel.setText ("Could not activate the selected IR set for the microphone.",
-                                 juce::dontSendNotification);
+            audioProcessor.setMicIRSlotIndices (microphoneIndex, responseSlots);
+            audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
+            audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
+        }
+        else
+        {
+            // Publish slot geometry before the prepared audio command becomes visible.
+            audioProcessor.setMicIRSlotIndices (microphoneIndex, responseSlots);
+            audioProcessor.setMicIRFilePaths (microphoneIndex, paths);
+            audioProcessor.setMicIRFileAngles (microphoneIndex, angles);
+            if (! audioProcessor.setMicImpulseResponses (microphoneIndex, responses))
+                statusLabel.setText ("Could not activate the selected IR set for the microphone.",
+                                     juce::dontSendNotification);
+        }
     }
     applyPositionBlend();
 }
