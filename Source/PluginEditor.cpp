@@ -605,34 +605,43 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     setResizeLimits (1040, 900, 2000, 1400);
     setSize (1480, 920);
 
-    // Restore files and their polar positions. Older states without angle metadata
-    // receive stable default positions around the ring.
+    // The processor owns decoded IR audio and restores it before the editor is
+    // created. The editor only builds its presentation from that in-memory cache.
     const auto savedPaths = audioProcessor.getMicIRFilePaths (0);
     const auto savedAngles = audioProcessor.getMicIRFileAngles (0);
-    for (int i = 0; i < std::min (slotCount, static_cast<int> (savedPaths.size())); ++i)
+    const auto restoredResponses = audioProcessor.getMicImpulseResponses (0);
+    const auto restoredSlots = audioProcessor.getMicIRSlotIndices (0);
+    for (int i = 0; i < slotCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
+        if (index < savedPaths.size())
+            slotPaths[index] = savedPaths[index];
         if (index < savedAngles.size() && std::isfinite (savedAngles[index]))
             slotAngles[index] = savedAngles[index];
-        cabinetView.setSlotAngle (i, slotAngles[index]);
 
-        const auto path = savedPaths[index];
-        if (path.isEmpty() || path == emptySlotPath) continue;
-
-        juce::File file (path);
-        if (file.existsAsFile())
-            loadIRIntoSlot (i, file);
-        else
+        const auto responseIt = std::find (restoredSlots.begin(), restoredSlots.end(), i);
+        if (responseIt != restoredSlots.end())
         {
-            slotPaths[index] = path;
-            slotNames[index] = "Missing — " + file.getFileName();
-            cabinetView.setSlotName (i, "Missing");
-            statusLabel.setText ("Saved IR file is missing: " + file.getFileName(), juce::dontSendNotification);
+            const auto responseIndex = static_cast<std::size_t> (std::distance (restoredSlots.begin(), responseIt));
+            if (responseIndex < restoredResponses.size())
+            {
+                slotResponses[index] = std::make_unique<cabmicir::WeightedImpulseResponse> (
+                    restoredResponses[responseIndex]);
+                slotNames[index] = restoredResponses[responseIndex].id;
+            }
         }
+        else if (slotPaths[index].isNotEmpty() && slotPaths[index] != emptySlotPath)
+        {
+            slotNames[index] = "Missing — " + juce::File (slotPaths[index]).getFileName();
+        }
+
+        cabinetView.setSlotAngle (i, slotAngles[index]);
+        cabinetView.setSlotName (i, slotResponses[index] != nullptr ? slotNames[index]
+            : (slotNames[index].startsWith ("Missing") ? "Missing" : "Empty"));
     }
 
-    rebuildImpulseSet();
     refreshSlotList();
+    applyPositionBlend();
 
     for (int microphoneIndex = 0; microphoneIndex < 1; ++microphoneIndex)
     {
