@@ -324,6 +324,7 @@ bool CabMicIRAudioProcessor::queuePreparedIRSet (
     }
 
     destination->generation = nextIRSetGeneration.fetch_add (1, std::memory_order_relaxed);
+    requestedIRGenerations[microphoneIndex].store (destination->generation, std::memory_order_release);
     destination->state.store (2, std::memory_order_release);
     return true;
 }
@@ -359,6 +360,13 @@ void CabMicIRAudioProcessor::applyPendingIRSet (std::size_t microphoneIndex) noe
     if (newest == nullptr)
         return;
 
+    const auto generation = newest->generation;
+    if (generation != requestedIRGenerations[microphoneIndex].load (std::memory_order_acquire))
+    {
+        newest->state.store (0, std::memory_order_release);
+        return;
+    }
+
     const auto count = newest->prepared.count;
     convolutionEngines[microphoneIndex]->setPreparedImpulseResponses (newest->prepared);
     for (std::size_t i = 0; i < activeIRSlotIndices[microphoneIndex].size(); ++i)
@@ -369,6 +377,11 @@ void CabMicIRAudioProcessor::applyPendingIRSet (std::size_t microphoneIndex) noe
 
     activeIRResponseCounts[microphoneIndex].store (static_cast<int> (count), std::memory_order_release);
     micHasIR[microphoneIndex].store (count > 0, std::memory_order_release);
+    if (generation != requestedIRGenerations[microphoneIndex].load (std::memory_order_acquire))
+    {
+        activeIRResponseCounts[microphoneIndex].store (0, std::memory_order_release);
+        micHasIR[microphoneIndex].store (false, std::memory_order_release);
+    }
     micDelayResetRequested[microphoneIndex].store (true, std::memory_order_release);
     micEngineResetRequested[microphoneIndex].store (count == 0, std::memory_order_release);
     newest->state.store (0, std::memory_order_release);
@@ -471,7 +484,9 @@ void CabMicIRAudioProcessor::clearMicImpulseResponses (int microphoneIndex) noex
         // Queue an empty set. Convolution objects are only touched by the audio
         // thread while the host is running.
         const std::vector<cabmicir::WeightedImpulseResponse> empty;
-        queuePreparedIRSet (index, empty);
+        if (! queuePreparedIRSet (index, empty))
+            requestedIRGenerations[index].store (nextIRSetGeneration.fetch_add (1, std::memory_order_relaxed),
+                                                 std::memory_order_release);
     }
     else
     {
