@@ -335,27 +335,29 @@ void CabMicIRAudioProcessor::applyPendingIRSet (std::size_t microphoneIndex) noe
 
     auto& slots = pendingIRSets[microphoneIndex];
     PendingIRSet* newest = nullptr;
+
+    // Claim ready commands before inspecting their payload. Once state == 3,
+    // the control thread cannot replace or modify the command.
     for (auto& slot : slots)
-        if (slot.state.load (std::memory_order_acquire) == 2
-            && (newest == nullptr || slot.generation > newest->generation))
+    {
+        int ready = 2;
+        if (! slot.state.compare_exchange_strong (ready, 3, std::memory_order_acq_rel))
+            continue;
+
+        if (newest == nullptr || slot.generation > newest->generation)
+        {
+            if (newest != nullptr)
+                newest->state.store (0, std::memory_order_release);
             newest = &slot;
+        }
+        else
+        {
+            slot.state.store (0, std::memory_order_release);
+        }
+    }
 
     if (newest == nullptr)
         return;
-
-    int expected = 2;
-    if (! newest->state.compare_exchange_strong (expected, 3, std::memory_order_acq_rel))
-        return;
-
-    // Discard any older queued set. It has never been handed to JUCE, so its
-    // preallocated buffers can safely return to the control-thread pool.
-    for (auto& slot : slots)
-    {
-        if (&slot == newest || slot.generation >= newest->generation)
-            continue;
-        int ready = 2;
-        slot.state.compare_exchange_strong (ready, 0, std::memory_order_acq_rel);
-    }
 
     const auto count = newest->prepared.count;
     convolutionEngines[microphoneIndex]->setPreparedImpulseResponses (newest->prepared);
@@ -581,11 +583,6 @@ void CabMicIRAudioProcessor::setMicIRSlotIndices (int microphoneIndex, const std
     const auto index = static_cast<std::size_t> (microphoneIndex);
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
     savedIRSlotIndices[index] = slotIndices;
-    for (std::size_t i = 0; i < activeIRSlotIndices[index].size(); ++i)
-    {
-        const auto slot = i < slotIndices.size() ? slotIndices[i] : static_cast<int> (i);
-        activeIRSlotIndices[index][i].store (slot, std::memory_order_release);
-    }
 }
 
 void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
