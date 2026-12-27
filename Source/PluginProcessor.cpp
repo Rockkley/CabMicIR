@@ -606,9 +606,14 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
     for (std::size_t i = 0; i < microphoneCount; ++i)
         applyPendingIRSet (i);
 
-    // Fixed-size atomic metadata keeps processBlock independent of control-thread locks.
-    for (auto& level : irSlotLevels)
-        level.store (0.0f, std::memory_order_release);
+    // Publish one complete meter snapshot after processing. Clearing the atomics
+    // at block start exposed a transient all-zero frame to the editor.
+    std::array<float, 8> completedSlotLevels {};
+    const auto publishSlotLevels = [this, &completedSlotLevels]() noexcept
+    {
+        for (std::size_t slot = 0; slot < completedSlotLevels.size(); ++slot)
+            irSlotLevels[slot].store (completedSlotLevels[slot], std::memory_order_release);
+    };
 
     const auto isBypassed = readParameter (bypassParameter, 0.0f) >= 0.5f;
     if (isBypassed)
@@ -624,6 +629,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             }
         }
         wasBypassedOnAudioThread = true;
+        publishSlotLevels();
         return;
     }
     wasBypassedOnAudioThread = false;
@@ -732,7 +738,10 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
 
     // Until an IR is assigned, the plugin remains a transparent pass-through.
     if (! anyActiveMic)
+    {
+        publishSlotLevels();
         return;
+    }
 
     for (int channel = 0; channel < preparedOutputChannels; ++channel)
         dryScratchBuffer.copyFrom (channel, 0, buffer, channel, startSample, numSamples);
@@ -766,15 +775,9 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
                 // Several microphone engines can contribute to the same IR slot.
                 // Keep the strongest current contribution instead of letting a
                 // later, quieter engine overwrite a valid non-zero meter reading.
-                auto& publishedLevel = irSlotLevels[static_cast<std::size_t> (slot)];
                 const auto measuredLevel = convolutionEngines[index]->getSlotLevel (responseIndex);
-                auto previousLevel = publishedLevel.load (std::memory_order_relaxed);
-                while (measuredLevel > previousLevel
-                       && ! publishedLevel.compare_exchange_weak (previousLevel, measuredLevel,
-                                                                  std::memory_order_release,
-                                                                  std::memory_order_relaxed))
-                {
-                }
+                auto& completedLevel = completedSlotLevels[static_cast<std::size_t> (slot)];
+                completedLevel = std::max (completedLevel, measuredLevel);
             }
         }
 
@@ -839,6 +842,8 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             buffer.setSample (channel, startSample + sample, (dry * dryGain + wet * wetGain) * outputGain);
         }
     }
+
+    publishSlotLevels();
 }
 
 void CabMicIRAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
