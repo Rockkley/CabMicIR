@@ -247,7 +247,9 @@ int main()
     stressIR.id = "stress";
     stressIR.audio.setSize (1, 128);
     stressIR.audio.clear();
-    stressIR.audio.setSample (0, 0, 1.0f);
+    // Deliberately quiet wet IR: any full-level output indicates that the
+    // unprocessed dry input leaked through during an IR handoff.
+    stressIR.audio.setSample (0, 0, 0.01f);
     check (processor->setMicImpulseResponses (0, { stressIR }),
            "initial stress-test IR is queued");
     juce::AudioBuffer<float> stressWarmup (2, 512);
