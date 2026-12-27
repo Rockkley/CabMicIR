@@ -7,6 +7,7 @@
 #include "FractionalDelay.h"
 
 #include <array>
+#include <cstdint>
 #include <atomic>
 #include <mutex>
 #include <vector>
