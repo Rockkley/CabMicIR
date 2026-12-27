@@ -248,6 +248,112 @@ bool CabMicIRAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts)
         && outputChannels == juce::AudioChannelSet::stereo();
 }
 
+bool CabMicIRAudioProcessor::queuePreparedIRSet (
+    std::size_t microphoneIndex,
+    const std::vector<cabmicir::WeightedImpulseResponse>& responses)
+{
+    if (microphoneIndex >= microphoneCount)
+        return false;
+
+    auto& slots = pendingIRSets[microphoneIndex];
+    PendingIRSet* destination = nullptr;
+
+    // Prefer an unused slot. If both are occupied by a ready-but-not-yet-consumed
+    // command, replace the older pending command with the newest user choice.
+    for (auto& slot : slots)
+    {
+        int expected = 0;
+        if (slot.state.compare_exchange_strong (expected, 1, std::memory_order_acq_rel))
+        {
+            destination = &slot;
+            break;
+        }
+    }
+    if (destination == nullptr)
+    {
+        for (auto& slot : slots)
+        {
+            int expected = 2;
+            if (slot.state.compare_exchange_strong (expected, 1, std::memory_order_acq_rel))
+            {
+                destination = &slot;
+                break;
+            }
+        }
+    }
+    if (destination == nullptr)
+        return false;
+
+    if (! cabmicir::ConvolutionEngine::prepareImpulseResponseSet (responses, destination->prepared))
+    {
+        destination->state.store (0, std::memory_order_release);
+        return false;
+    }
+
+    destination->slotIndices.fill (-1);
+    destination->slotAngles.fill (0.0f);
+    const auto& savedSlots = savedIRSlotIndices[microphoneIndex];
+    const auto& savedAngles = savedIRFileAngles[microphoneIndex];
+    for (std::size_t i = 0; i < destination->prepared.count; ++i)
+    {
+        destination->slotIndices[i] = i < savedSlots.size()
+            ? savedSlots[i] : static_cast<int> (i);
+        const auto slot = destination->slotIndices[i];
+        if (slot >= 0 && slot < 8 && static_cast<std::size_t> (slot) < savedAngles.size())
+            destination->slotAngles[i] = savedAngles[static_cast<std::size_t> (slot)];
+        else if (slot >= 0 && slot < 8)
+            destination->slotAngles[i] = -90.0f + 45.0f * static_cast<float> (slot);
+    }
+
+    destination->generation = nextIRSetGeneration.fetch_add (1, std::memory_order_relaxed);
+    destination->state.store (2, std::memory_order_release);
+    return true;
+}
+
+void CabMicIRAudioProcessor::applyPendingIRSet (std::size_t microphoneIndex) noexcept
+{
+    if (microphoneIndex >= microphoneCount)
+        return;
+
+    auto& slots = pendingIRSets[microphoneIndex];
+    PendingIRSet* newest = nullptr;
+    for (auto& slot : slots)
+        if (slot.state.load (std::memory_order_acquire) == 2
+            && (newest == nullptr || slot.generation > newest->generation))
+            newest = &slot;
+
+    if (newest == nullptr)
+        return;
+
+    int expected = 2;
+    if (! newest->state.compare_exchange_strong (expected, 3, std::memory_order_acq_rel))
+        return;
+
+    // Discard any older queued set. It has never been handed to JUCE, so its
+    // preallocated buffers can safely return to the control-thread pool.
+    for (auto& slot : slots)
+    {
+        if (&slot == newest || slot.generation >= newest->generation)
+            continue;
+        int ready = 2;
+        slot.state.compare_exchange_strong (ready, 0, std::memory_order_acq_rel);
+    }
+
+    const auto count = newest->prepared.count;
+    convolutionEngines[microphoneIndex]->setPreparedImpulseResponses (newest->prepared);
+    for (std::size_t i = 0; i < activeIRSlotIndices[microphoneIndex].size(); ++i)
+    {
+        activeIRSlotIndices[microphoneIndex][i].store (newest->slotIndices[i], std::memory_order_release);
+        activeIRSlotAngles[microphoneIndex][i].store (newest->slotAngles[i], std::memory_order_release);
+    }
+
+    activeIRResponseCounts[microphoneIndex].store (static_cast<int> (count), std::memory_order_release);
+    micHasIR[microphoneIndex].store (count > 0, std::memory_order_release);
+    micDelayResetRequested[microphoneIndex].store (true, std::memory_order_release);
+    micEngineResetRequested[microphoneIndex].store (count == 0, std::memory_order_release);
+    newest->state.store (0, std::memory_order_release);
+}
+
 bool CabMicIRAudioProcessor::setMicImpulseResponses (
     int microphoneIndex, const std::vector<cabmicir::WeightedImpulseResponse>& responses)
 {
@@ -255,7 +361,7 @@ bool CabMicIRAudioProcessor::setMicImpulseResponses (
         return false;
 
     const auto index = static_cast<std::size_t> (microphoneIndex);
-    if (responseCount == 0)
+    if (responses.empty())
     {
         clearMicImpulseResponses (microphoneIndex);
         return true;
@@ -274,12 +380,9 @@ bool CabMicIRAudioProcessor::setMicImpulseResponses (
             return false;
         totalWeight += response.weight;
     }
-
     if (! std::isfinite (totalWeight) || totalWeight <= 0.0)
         return false;
 
-    // Keep an owned copy so JUCE can rebuild its convolution state after a
-    // sample-rate or bus-layout change. Buffer copies are made off the audio thread.
     std::vector<cabmicir::WeightedImpulseResponse> cached;
     cached.reserve (responses.size());
     for (const auto& response : responses)
@@ -295,12 +398,33 @@ bool CabMicIRAudioProcessor::setMicImpulseResponses (
     }
 
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    if (audioPrepared.load (std::memory_order_acquire))
+    {
+        if (! queuePreparedIRSet (index, cached))
+            return false;
+        loadedImpulseResponses[index] = std::move (cached);
+        return true;
+    }
+
+    // Before playback starts, it is safe to prepare the engine directly. The
+    // host will call prepareToPlay() before the first audio callback.
     const auto success = convolutionEngines[index]->setImpulseResponses (cached);
     if (success)
     {
         loadedImpulseResponses[index] = std::move (cached);
-                activeIRResponseCounts[index].store (static_cast<int> (loadedImpulseResponses[index].size()), std::memory_order_release);
-micDelayResetRequested[index].store (true, std::memory_order_release);
+        for (std::size_t i = 0; i < activeIRSlotIndices[index].size(); ++i)
+        {
+            activeIRSlotIndices[index][i].store (
+                i < savedIRSlotIndices[index].size() ? savedIRSlotIndices[index][i] : static_cast<int> (i),
+                std::memory_order_release);
+            activeIRSlotAngles[index][i].store (
+                i < savedIRFileAngles[index].size() ? savedIRFileAngles[index][i]
+                    : -90.0f + 45.0f * static_cast<float> (i),
+                std::memory_order_release);
+        }
+        activeIRResponseCounts[index].store (static_cast<int> (loadedImpulseResponses[index].size()),
+                                             std::memory_order_release);
+        micDelayResetRequested[index].store (true, std::memory_order_release);
         micHasIR[index].store (true, std::memory_order_release);
     }
     return success;
