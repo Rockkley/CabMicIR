@@ -82,9 +82,24 @@ private:
     void cacheParameterPointers();
     void processFloatChunk (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
     static float readParameter (const std::atomic<float>* parameter, float fallback = 0.0f) noexcept;
+    bool queuePreparedIRSet (std::size_t microphoneIndex,
+                             const std::vector<cabmicir::WeightedImpulseResponse>& responses);
+    void applyPendingIRSet (std::size_t microphoneIndex) noexcept;
+
+    struct PendingIRSet
+    {
+        cabmicir::PreparedImpulseResponseSet prepared;
+        std::array<int, 8> slotIndices {};
+        std::array<float, 8> slotAngles {};
+        std::uint64_t generation = 0;
+        std::atomic<int> state { 0 }; // 0 free, 1 control-thread writing, 2 ready, 3 audio-thread consuming
+    };
 
     static constexpr int currentStateVersion = 3;
     std::array<std::unique_ptr<cabmicir::ConvolutionEngine>, microphoneCount> convolutionEngines;
+    std::array<std::array<PendingIRSet, 2>, microphoneCount> pendingIRSets {};
+    std::atomic<std::uint64_t> nextIRSetGeneration { 1 };
+    std::atomic<bool> audioPrepared { false };
     std::array<cabmicir::FractionalDelay, microphoneCount> fractionalDelays;
     std::array<std::atomic<bool>, microphoneCount> micHasIR {};
     std::array<std::atomic<bool>, microphoneCount> micDelayResetRequested {};
