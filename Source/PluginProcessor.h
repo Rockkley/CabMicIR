@@ -99,6 +99,7 @@ private:
     std::array<std::unique_ptr<cabmicir::ConvolutionEngine>, microphoneCount> convolutionEngines;
     std::array<std::array<PendingIRSet, 2>, microphoneCount> pendingIRSets {};
     std::atomic<std::uint64_t> nextIRSetGeneration { 1 };
+    std::array<std::atomic<std::uint64_t>, microphoneCount> requestedIRGenerations {};
     std::atomic<bool> audioPrepared { false };
     std::array<cabmicir::FractionalDelay, microphoneCount> fractionalDelays;
     std::array<std::atomic<bool>, microphoneCount> micHasIR {};
