@@ -757,7 +757,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
 
         // Publish the independent post-convolution/post-distance-gain/post-delay
         // contribution for each original IR slot, not the radial blend coefficient.
-        const auto meterCount = responseCount;
+        const auto meterCount = static_cast<std::size_t> (juce::jlimit (0, 8, activeIRResponseCounts[index].load (std::memory_order_acquire)));
         for (std::size_t responseIndex = 0; responseIndex < meterCount; ++responseIndex)
         {
             const auto slot = activeIRSlotIndices[index][responseIndex].load (std::memory_order_acquire);
