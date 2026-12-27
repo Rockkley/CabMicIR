@@ -978,14 +978,21 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
                     restoredSlotIndices.push_back (slot);
                 }
 
-                // Publish slot geometry before publishing the active response count.
-                setMicIRSlotIndices (0, restoredSlotIndices);
-                setMicIRFileAngles (0, restoredAngles[0]);
-                setMicIRFilePaths (0, restoredPaths[0]);
                 if (restoredResponses.empty())
+                {
                     clearMicImpulseResponses (0);
+                    setMicIRSlotIndices (0, restoredSlotIndices);
+                    setMicIRFileAngles (0, restoredAngles[0]);
+                    setMicIRFilePaths (0, restoredPaths[0]);
+                }
                 else
+                {
+                    // Publish slot geometry before publishing the active response count.
+                    setMicIRSlotIndices (0, restoredSlotIndices);
+                    setMicIRFileAngles (0, restoredAngles[0]);
+                    setMicIRFilePaths (0, restoredPaths[0]);
                     setMicImpulseResponses (0, restoredResponses);
+                }
             }
         }
     }
