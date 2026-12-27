@@ -372,6 +372,23 @@ std::vector<juce::String> CabMicIRAudioProcessor::getMicIRFilePaths (int microph
     return savedIRFilePaths[static_cast<std::size_t> (microphoneIndex)];
 }
 
+std::vector<cabmicir::WeightedImpulseResponse>
+CabMicIRAudioProcessor::getMicImpulseResponses (int microphoneIndex) const
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return {};
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    return loadedImpulseResponses[static_cast<std::size_t> (microphoneIndex)];
+}
+
+std::vector<int> CabMicIRAudioProcessor::getMicIRSlotIndices (int microphoneIndex) const
+{
+    if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
+        return {};
+    const std::lock_guard<std::mutex> lock (impulseResponseMutex);
+    return savedIRSlotIndices[static_cast<std::size_t> (microphoneIndex)];
+}
+
 void CabMicIRAudioProcessor::setMicIRFileAngles (int microphoneIndex, const std::vector<float>& angles)
 {
     if (microphoneIndex < 0 || microphoneIndex >= microphoneCount)
@@ -767,9 +784,51 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
                 // alongside the parameter tree as a separate, versioned extension.
                 if (pathState.isValid()) restoredState.removeChild (pathState, nullptr);
                 parameters.replaceState (restoredState);
-                const std::lock_guard<std::mutex> lock (impulseResponseMutex);
-                savedIRFilePaths = std::move (restoredPaths);
-                savedIRFileAngles = std::move (restoredAngles);
+
+                // Restore decoded audio in the processor, not in the editor. Hosts
+                // commonly render a project before creating its plug-in window.
+                // Keep decoded buffers resident so reopening the editor never
+                // depends on the original files still being present.
+                juce::AudioFormatManager formatManager;
+                formatManager.registerBasicFormats();
+                std::vector<cabmicir::WeightedImpulseResponse> restoredResponses;
+                std::vector<int> restoredSlotIndices;
+                for (int slot = 0; slot < microphoneCount * 0 + 8; ++slot)
+                {
+                    const auto micIndex = static_cast<std::size_t> (0);
+                    if (static_cast<std::size_t> (slot) >= restoredPaths[micIndex].size())
+                        break;
+                    const juce::File file (restoredPaths[micIndex][static_cast<std::size_t> (slot)]);
+                    if (! file.existsAsFile() || ! file.hasFileExtension (".wav"))
+                        continue;
+
+                    std::unique_ptr<juce::AudioFormatReader> reader (formatManager.createReaderFor (file));
+                    if (reader == nullptr || reader->lengthInSamples <= 0
+                        || ! std::isfinite (reader->sampleRate)
+                        || reader->lengthInSamples > reader->sampleRate * 30.0)
+                        continue;
+
+                    const auto channels = static_cast<int> (
+                        juce::jlimit (1, 2, static_cast<int> (reader->numChannels)));
+                    cabmicir::WeightedImpulseResponse response;
+                    response.sampleRate = reader->sampleRate;
+                    response.weight = 1.0f;
+                    response.id = file.getFileName();
+                    response.audio.setSize (channels, static_cast<int> (reader->lengthInSamples));
+                    if (! reader->read (&response.audio, 0, response.audio.getNumSamples(), 0, true, channels > 1))
+                        continue;
+
+                    restoredResponses.push_back (std::move (response));
+                    restoredSlotIndices.push_back (slot);
+                }
+
+                if (restoredResponses.empty())
+                    clearMicImpulseResponses (0);
+                else
+                    setMicImpulseResponses (0, restoredResponses);
+                setMicIRSlotIndices (0, restoredSlotIndices);
+                setMicIRFilePaths (0, restoredPaths[0]);
+                setMicIRFileAngles (0, restoredAngles[0]);
             }
         }
     }
