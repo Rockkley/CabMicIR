@@ -227,9 +227,8 @@ void ConvolutionEngine::process (juce::AudioBuffer<float>& buffer, int requested
         const auto targetLevel = rms > 1.0e-6f
             ? juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (rms) + 48.0f) / 48.0f)
             : 0.0f;
-        const auto previousLevel = slot->outputLevel.load (std::memory_order_relaxed);
-        slot->outputLevel.store (previousLevel + (targetLevel - previousLevel) * 0.55f,
-                                 std::memory_order_release);
+        // Publish the measured block RMS directly; do not smooth the release.
+        slot->outputLevel.store (targetLevel, std::memory_order_release);
         if (std::abs (target - weight) < 1.0e-6f)
             weight = target;
         slot->currentWeight = weight;
