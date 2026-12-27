@@ -74,6 +74,54 @@ int main()
            && processor->getMicIRFileAngles (0) == storedAngles,
            "single-microphone IR paths and polar positions restore");
 
+    // A real WAV must be decoded by setStateInformation before an editor exists.
+    // Delete the source afterwards to prove the processor owns the decoded audio.
+    const auto restoreFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
+        .getChildFile ("CabMicIR-state-restore-test.wav");
+    restoreFile.deleteFile();
+    juce::WavAudioFormat wavFormat;
+    auto outputStream = std::unique_ptr<juce::FileOutputStream> (restoreFile.createOutputStream());
+    auto writer = outputStream != nullptr
+        ? wavFormat.createWriterFor (std::move (outputStream), 48000.0, 1, 24, {}, 0)
+        : nullptr;
+    check (writer != nullptr, "temporary WAV writer is created");
+    if (writer != nullptr)
+    {
+        juce::AudioBuffer<float> impulse (1, 64);
+        impulse.clear();
+        impulse.setSample (0, 0, 1.0f);
+        check (writer->writeFromAudioSampleBuffer (impulse, 0, impulse.getNumSamples()),
+               "temporary WAV impulse is written");
+        writer.reset();
+    }
+
+    if (restoreFile.existsAsFile())
+    {
+        CabMicIRAudioProcessor stateSource;
+        stateSource.setMicIRFilePaths (0, { restoreFile.getFullPathName() });
+        stateSource.setMicIRFileAngles (0, { 45.0f });
+        juce::MemoryBlock irState;
+        stateSource.getStateInformation (irState);
+
+        CabMicIRAudioProcessor restoredProcessor;
+        restoredProcessor.setStateInformation (irState.getData(), static_cast<int> (irState.getSize()));
+        check (restoredProcessor.hasMicImpulseResponses (0),
+               "state restore loads IR audio in the processor without creating an editor");
+        const auto cachedIRs = restoredProcessor.getMicImpulseResponses (0);
+        check (cachedIRs.size() == 1 && cachedIRs[0].audio.getNumSamples() == 64
+               && restoredProcessor.getMicIRSlotIndices (0) == std::vector<int> { 0 },
+               "processor retains decoded IR samples and their original slot index");
+
+        restoreFile.deleteFile();
+        check (restoredProcessor.getMicImpulseResponses (0).size() == 1,
+               "decoded IR remains available after the source WAV is removed");
+        restoredProcessor.prepareToPlay (48000.0, 512);
+        check (restoredProcessor.hasMicImpulseResponses (0),
+               "prepareToPlay restores the cached IR without accessing the source file");
+        restoredProcessor.releaseResources();
+    }
+    restoreFile.deleteFile();
+
     const auto centrePan = cabmicir::ConvolutionEngine::stereoBalanceGains (0.0f);
     const auto hardLeft = cabmicir::ConvolutionEngine::stereoBalanceGains (-1.0f);
     const auto hardRight = cabmicir::ConvolutionEngine::stereoBalanceGains (1.0f);
