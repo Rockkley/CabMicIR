@@ -55,6 +55,8 @@ public:
     void setMicImpulseResponseWeights (int microphoneIndex, const std::vector<float>& weights);
     void setMicIRFilePaths (int microphoneIndex, const std::vector<juce::String>& paths);
     std::vector<juce::String> getMicIRFilePaths (int microphoneIndex) const;
+    std::vector<cabmicir::WeightedImpulseResponse> getMicImpulseResponses (int microphoneIndex) const;
+    std::vector<int> getMicIRSlotIndices (int microphoneIndex) const;
     void setMicIRFileAngles (int microphoneIndex, const std::vector<float>& angles);
     std::vector<float> getMicIRFileAngles (int microphoneIndex) const;
     void setMicIRSlotIndices (int microphoneIndex, const std::vector<int>& slotIndices);
