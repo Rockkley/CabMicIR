@@ -170,6 +170,7 @@ float CabMicIRAudioProcessor::readParameter (const std::atomic<float>* parameter
 
 void CabMicIRAudioProcessor::prepareToPlay (double sampleRate, int maximumExpectedSamplesPerBlock)
 {
+    audioPrepared.store (false, std::memory_order_release);
     currentSampleRate = std::max (1.0, sampleRate);
     maximumBlockSize = std::max (1, maximumExpectedSamplesPerBlock);
     preparedInputChannels = juce::jlimit (1, 2, getTotalNumInputChannels());
@@ -193,6 +194,18 @@ void CabMicIRAudioProcessor::prepareToPlay (double sampleRate, int maximumExpect
             const auto& cachedResponses = loadedImpulseResponses[index];
             const auto restored = ! cachedResponses.empty()
                 && convolutionEngines[index]->setImpulseResponses (cachedResponses);
+            for (std::size_t slot = 0; slot < activeIRSlotIndices[index].size(); ++slot)
+            {
+                activeIRSlotIndices[index][slot].store (
+                    slot < savedIRSlotIndices[index].size() ? savedIRSlotIndices[index][slot] : static_cast<int> (slot),
+                    std::memory_order_release);
+                activeIRSlotAngles[index][slot].store (
+                    slot < savedIRFileAngles[index].size() ? savedIRFileAngles[index][slot]
+                        : -90.0f + 45.0f * static_cast<float> (slot),
+                    std::memory_order_release);
+            }
+            activeIRResponseCounts[index].store (restored ? static_cast<int> (cachedResponses.size()) : 0,
+                                                 std::memory_order_release);
             micHasIR[index].store (restored, std::memory_order_release);
             micDelayResetRequested[index].store (true, std::memory_order_release);
             micEngineResetRequested[index].store (false, std::memory_order_release);
@@ -219,14 +232,19 @@ void CabMicIRAudioProcessor::prepareToPlay (double sampleRate, int maximumExpect
             juce::Decibels::decibelsToGain (readParameter (cache.gainDb, 0.0f)) * polarity);
         pan.setCurrentAndTargetValue (juce::jlimit (-1.0f, 1.0f, readParameter (cache.pan, 0.0f)));
     }
+
+    audioPrepared.store (true, std::memory_order_release);
 }
 
 void CabMicIRAudioProcessor::releaseResources()
 {
+    audioPrepared.store (false, std::memory_order_release);
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
     for (int i = 0; i < microphoneCount; ++i)
     {
         const auto index = static_cast<std::size_t> (i);
+        for (auto& pending : pendingIRSets[index])
+            pending.state.store (0, std::memory_order_release);
         convolutionEngines[index]->reset();
         fractionalDelays[index].reset();
         micWasActiveOnAudioThread[index] = false;
@@ -438,11 +456,26 @@ void CabMicIRAudioProcessor::clearMicImpulseResponses (int microphoneIndex) noex
     const auto index = static_cast<std::size_t> (microphoneIndex);
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
     micHasIR[index].store (false, std::memory_order_release);
-        activeIRResponseCounts[index].store (0, std::memory_order_release);
-loadedImpulseResponses[index].clear();
+    activeIRResponseCounts[index].store (0, std::memory_order_release);
+    loadedImpulseResponses[index].clear();
     savedIRFilePaths[index].clear();
-    convolutionEngines[index]->clearImpulseResponses();
     savedIRSlotIndices[index].clear();
+    savedIRFileAngles[index].clear();
+    for (auto& slot : activeIRSlotIndices[index])
+        slot.store (-1, std::memory_order_release);
+
+    if (audioPrepared.load (std::memory_order_acquire))
+    {
+        // Queue an empty set. Convolution objects are only touched by the audio
+        // thread while the host is running.
+        const std::vector<cabmicir::WeightedImpulseResponse> empty;
+        queuePreparedIRSet (index, empty);
+    }
+    else
+    {
+        convolutionEngines[index]->clearImpulseResponses();
+    }
+
     micDelayResetRequested[index].store (true, std::memory_order_release);
     micEngineResetRequested[index].store (true, std::memory_order_release);
 }
@@ -558,6 +591,9 @@ void CabMicIRAudioProcessor::setMicIRSlotIndices (int microphoneIndex, const std
 void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
                                                 int startSample, int numSamples) noexcept
 {
+    for (std::size_t i = 0; i < microphoneCount; ++i)
+        applyPendingIRSet (i);
+
     // Fixed-size atomic metadata keeps processBlock independent of control-thread locks.
     for (auto& level : irSlotLevels)
         level.store (0.0f, std::memory_order_release);
