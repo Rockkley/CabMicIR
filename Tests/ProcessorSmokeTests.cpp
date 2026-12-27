@@ -152,7 +152,12 @@ int main()
     setParameter (*processor, "irSlot2Phase", 1.0f);
     check (processor->setMicImpulseResponses (0, { mainIR, secondIR }),
            "single microphone accepts multiple parallel IRs");
-    check (processor->hasMicImpulseResponses (0), "single convolution path is active");
+    juce::AudioBuffer<float> activationBuffer (2, 512);
+    activationBuffer.clear();
+    juce::MidiBuffer activationMidi;
+    processor->processBlock (activationBuffer, activationMidi);
+    check (processor->hasMicImpulseResponses (0),
+           "prepared IR command is consumed by the audio thread before activation");
 
     processor->releaseResources();
     processor->prepareToPlay (96000.0, 512);
