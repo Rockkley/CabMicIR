@@ -93,6 +93,9 @@ private:
     std::array<std::vector<juce::String>, microphoneCount> savedIRFilePaths;
     std::array<std::vector<float>, microphoneCount> savedIRFileAngles;
     std::array<std::vector<int>, microphoneCount> savedIRSlotIndices;
+    std::array<std::atomic<int>, microphoneCount> activeIRResponseCounts {};
+    std::array<std::array<std::atomic<int>, 8>, microphoneCount> activeIRSlotIndices {};
+    std::array<std::array<std::atomic<float>, 8>, microphoneCount> activeIRSlotAngles {};
     std::array<float, microphoneCount> lastRadialMicX { -1000.0f };
     std::array<float, microphoneCount> lastRadialMicY { -1000.0f };
     mutable std::mutex impulseResponseMutex;
