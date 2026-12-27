@@ -255,7 +255,7 @@ bool CabMicIRAudioProcessor::setMicImpulseResponses (
         return false;
 
     const auto index = static_cast<std::size_t> (microphoneIndex);
-    if (responses.empty())
+    if (responseCount == 0)
     {
         clearMicImpulseResponses (microphoneIndex);
         return true;
@@ -299,7 +299,8 @@ bool CabMicIRAudioProcessor::setMicImpulseResponses (
     if (success)
     {
         loadedImpulseResponses[index] = std::move (cached);
-        micDelayResetRequested[index].store (true, std::memory_order_release);
+                activeIRResponseCounts[index].store (static_cast<int> (loadedImpulseResponses[index].size()), std::memory_order_release);
+micDelayResetRequested[index].store (true, std::memory_order_release);
         micHasIR[index].store (true, std::memory_order_release);
     }
     return success;
@@ -313,7 +314,8 @@ void CabMicIRAudioProcessor::clearMicImpulseResponses (int microphoneIndex) noex
     const auto index = static_cast<std::size_t> (microphoneIndex);
     const std::lock_guard<std::mutex> lock (impulseResponseMutex);
     micHasIR[index].store (false, std::memory_order_release);
-    loadedImpulseResponses[index].clear();
+        activeIRResponseCounts[index].store (0, std::memory_order_release);
+loadedImpulseResponses[index].clear();
     savedIRFilePaths[index].clear();
     convolutionEngines[index]->clearImpulseResponses();
     savedIRSlotIndices[index].clear();
@@ -397,8 +399,13 @@ void CabMicIRAudioProcessor::setMicIRFileAngles (int microphoneIndex, const std:
     auto& stored = savedIRFileAngles[static_cast<std::size_t> (microphoneIndex)];
     stored.clear();
     stored.reserve (angles.size());
-    for (const auto angle : angles)
-        stored.push_back (std::isfinite (angle) ? std::fmod (angle + 3600.0f, 360.0f) : 0.0f);
+    for (std::size_t i = 0; i < angles.size(); ++i)
+    {
+        const auto angle = angles[i];
+        const auto safeAngle = std::isfinite (angle) ? std::fmod (angle + 3600.0f, 360.0f) : 0.0f;
+        stored.push_back (safeAngle);
+        activeIRSlotAngles[static_cast<std::size_t> (microphoneIndex)][i].store (safeAngle, std::memory_order_release);
+    }
 }
 
 std::vector<float> CabMicIRAudioProcessor::getMicIRFileAngles (int microphoneIndex) const
@@ -420,12 +427,7 @@ void CabMicIRAudioProcessor::setMicIRSlotIndices (int microphoneIndex, const std
 void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer,
                                                 int startSample, int numSamples) noexcept
 {
-    // IR replacement can rebuild JUCE convolution objects on the message thread.
-    // Never block the real-time thread: during that short operation, pass audio through.
-    std::unique_lock<std::mutex> audioLock (impulseResponseMutex, std::try_to_lock);
-    if (! audioLock.owns_lock())
-        return;
-
+    // Fixed-size atomic metadata keeps processBlock independent of control-thread locks.
     for (auto& level : irSlotLevels)
         level.store (0.0f, std::memory_order_release);
 
@@ -458,9 +460,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
     for (int microphoneIndex = 0; microphoneIndex < microphoneCount; ++microphoneIndex)
     {
         const auto index = static_cast<std::size_t> (microphoneIndex);
-        const auto& responses = loadedImpulseResponses[index];
-        const auto& slotIndices = savedIRSlotIndices[index];
-        const auto& angles = savedIRFileAngles[index];
+        const auto responseCount = static_cast<std::size_t> (juce::jlimit (0, 8, activeIRResponseCounts[index].load (std::memory_order_acquire)));
         const auto micX = readParameter (micParameterPointers[index].x,
                                          microphoneIndex == 0 ? 50.0f : 72.0f);
         const auto micY = readParameter (micParameterPointers[index].y, 50.0f);
@@ -468,23 +468,21 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
         lastRadialMicY[index] = micY;
 
         std::array<float, cabmicir::ConvolutionEngine::maximumSimultaneousIRs> weights {};
-        if (responses.empty())
+        if (responseCount == 0)
         {
             convolutionEngines[index]->setTargetWeights (weights, 0);
             continue;
         }
 
-        const auto count = std::min (responses.size(), weights.size());
+        const auto count = std::min (responseCount, weights.size());
         std::array<cabmicir::RadialMixer::IRControl, cabmicir::RadialMixer::maximumIRs> controls {};
         for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
         {
-            const auto slot = responseIndex < slotIndices.size()
-                ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
+            const auto slot = activeIRSlotIndices[index][responseIndex].load (std::memory_order_acquire);
             if (slot < 0 || slot >= 8) continue;
 
             const auto defaultAngle = -90.0 + 45.0 * static_cast<double> (slot);
-            const auto angle = static_cast<std::size_t> (slot) < angles.size()
-                ? static_cast<double> (angles[static_cast<std::size_t> (slot)]) : defaultAngle;
+            const auto angle = slot >= 0 && slot < 8 ? static_cast<double> (activeIRSlotAngles[index][static_cast<std::size_t> (slot)].load (std::memory_order_acquire)) : defaultAngle;
             controls[responseIndex].angleDegrees = angle;
             controls[responseIndex].loaded = true;
             controls[responseIndex].solo = readParameter (
@@ -507,8 +505,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
         for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
         {
             const auto& result = spatialResults[responseIndex];
-            const auto slot = responseIndex < slotIndices.size()
-                ? slotIndices[responseIndex] : static_cast<int> (responseIndex);
+            const auto slot = activeIRSlotIndices[index][responseIndex].load (std::memory_order_acquire);
             const auto irPan = slot >= 0 && slot < 8
                 ? readParameter (irSlotPanParameters[static_cast<std::size_t> (slot)], 0.0f)
                 : 0.0f;
@@ -526,9 +523,7 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
         }
 
         convolutionEngines[index]->setTargetWeights (weights, count);
-        for (std::size_t responseIndex = 0; responseIndex < count; ++responseIndex)
-            loadedImpulseResponses[index][responseIndex].weight = weights[responseIndex];
-    }
+}
 
     std::array<bool, microphoneCount> activeMics {};
     bool anyActiveMic = false;
@@ -583,13 +578,10 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
 
         // Publish the independent post-convolution/post-distance-gain/post-delay
         // contribution for each original IR slot, not the radial blend coefficient.
-        const auto& meterSlots = savedIRSlotIndices[index];
-        const auto meterCount = std::min (loadedImpulseResponses[index].size(),
-                                          cabmicir::ConvolutionEngine::maximumSimultaneousIRs);
+        const auto meterCount = responseCount;
         for (std::size_t responseIndex = 0; responseIndex < meterCount; ++responseIndex)
         {
-            const auto slot = responseIndex < meterSlots.size()
-                ? meterSlots[responseIndex] : static_cast<int> (responseIndex);
+            const auto slot = activeIRSlotIndices[index][responseIndex].load (std::memory_order_acquire);
             if (slot >= 0 && slot < 8)
             {
                 // Several microphone engines can contribute to the same IR slot.
