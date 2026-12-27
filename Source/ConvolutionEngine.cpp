@@ -111,13 +111,6 @@ bool ConvolutionEngine::prepareImpulseResponseSet (
         destination.stereo[i] = response.audio.getNumChannels() == 2;
         destination.weights[i] = static_cast<float> (static_cast<double> (response.weight) / totalWeight);
     }
-    for (std::size_t i = responses.size(); i < maximumSimultaneousIRs; ++i)
-    {
-        destination.audio[i].setSize (0, 0);
-        destination.sampleRates[i] = 0.0;
-        destination.weights[i] = 0.0f;
-        destination.stereo[i] = false;
-    }
     return true;
 }
 
