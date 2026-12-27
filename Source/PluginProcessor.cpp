@@ -574,8 +574,20 @@ void CabMicIRAudioProcessor::processFloatChunk (juce::AudioBuffer<float>& buffer
             const auto slot = responseIndex < meterSlots.size()
                 ? meterSlots[responseIndex] : static_cast<int> (responseIndex);
             if (slot >= 0 && slot < 8)
-                irSlotLevels[static_cast<std::size_t> (slot)].store (
-                    convolutionEngines[index]->getSlotLevel (responseIndex), std::memory_order_release);
+            {
+                // Several microphone engines can contribute to the same IR slot.
+                // Keep the strongest current contribution instead of letting a
+                // later, quieter engine overwrite a valid non-zero meter reading.
+                auto& publishedLevel = irSlotLevels[static_cast<std::size_t> (slot)];
+                const auto measuredLevel = convolutionEngines[index]->getSlotLevel (responseIndex);
+                auto previousLevel = publishedLevel.load (std::memory_order_relaxed);
+                while (measuredLevel > previousLevel
+                       && ! publishedLevel.compare_exchange_weak (previousLevel, measuredLevel,
+                                                                  std::memory_order_release,
+                                                                  std::memory_order_relaxed))
+                {
+                }
+            }
         }
 
         if (micDelayResetRequested[index].exchange (false, std::memory_order_acq_rel))
