@@ -83,9 +83,13 @@ int main()
     restoreFile.deleteFile();
     juce::WavAudioFormat wavFormat;
     auto outputStream = std::unique_ptr<juce::FileOutputStream> (restoreFile.createOutputStream());
-    auto writer = outputStream != nullptr
-        ? wavFormat.createWriterFor (std::move (outputStream), 48000.0, 1, 24, {}, 0)
+    auto* rawOutputStream = outputStream.release();
+    auto* rawWriter = rawOutputStream != nullptr
+        ? wavFormat.createWriterFor (rawOutputStream, 48000.0, 1, 24, {}, 0)
         : nullptr;
+    if (rawWriter == nullptr)
+        delete rawOutputStream;
+    auto writer = std::unique_ptr<juce::AudioFormatWriter> (rawWriter);
     check (writer != nullptr, "temporary WAV writer is created");
     if (writer != nullptr)
     {
