@@ -118,6 +118,26 @@ int main()
         restoredProcessor.prepareToPlay (48000.0, 512);
         check (restoredProcessor.hasMicImpulseResponses (0),
                "prepareToPlay restores the cached IR without accessing the source file");
+
+        std::this_thread::sleep_for (std::chrono::milliseconds (350));
+        juce::MidiBuffer restoredMidi;
+        juce::AudioBuffer<float> warmup (2, 512);
+        for (int block = 0; block < 24; ++block)
+        {
+            warmup.clear();
+            restoredProcessor.processBlock (warmup, restoredMidi);
+        }
+        juce::AudioBuffer<float> restoredRender (2, 512);
+        restoredRender.clear();
+        restoredRender.setSample (0, 0, 0.5f);
+        restoredRender.setSample (1, 0, 0.5f);
+        restoredProcessor.processBlock (restoredRender, restoredMidi);
+        float restoredPeak = 0.0f;
+        for (int channel = 0; channel < restoredRender.getNumChannels(); ++channel)
+            for (int sample = 0; sample < restoredRender.getNumSamples(); ++sample)
+                restoredPeak = std::max (restoredPeak, std::abs (restoredRender.getSample (channel, sample)));
+        check (restoredPeak > 0.005f,
+               "restored impulse renders audible wet audio after source WAV deletion and without an editor");
         restoredProcessor.releaseResources();
     }
     restoreFile.deleteFile();
@@ -210,6 +230,61 @@ int main()
             bypassTransparent = bypassTransparent
                 && std::abs (audio.getSample (ch, s) - 0.2345f) < 1.0e-6f;
     check (bypassTransparent, "bypass passes input unchanged");
+
+    // Exercise live IR replacement from a control thread while processBlock runs.
+    // A failed try_lock in the old implementation exposed the unprocessed DI input.
+    setParameter (*processor, "bypass", 0.0f);
+    setParameter (*processor, "dryWet", 100.0f);
+    cabmicir::WeightedImpulseResponse stressIR;
+    stressIR.sampleRate = 96000.0;
+    stressIR.weight = 1.0f;
+    stressIR.id = "stress";
+    stressIR.audio.setSize (1, 128);
+    stressIR.audio.clear();
+    stressIR.audio.setSample (0, 0, 1.0f);
+    check (processor->setMicImpulseResponses (0, { stressIR }),
+           "initial stress-test IR is queued");
+    juce::AudioBuffer<float> stressWarmup (2, 512);
+    stressWarmup.clear();
+    processor->processBlock (stressWarmup, midi);
+    std::this_thread::sleep_for (std::chrono::milliseconds (350));
+
+    std::atomic<int> acceptedUpdates { 0 };
+    std::thread irUpdater ([&]
+    {
+        for (int update = 0; update < 32; ++update)
+        {
+            if (processor->setMicImpulseResponses (0, { stressIR }))
+                acceptedUpdates.fetch_add (1, std::memory_order_relaxed);
+            std::this_thread::sleep_for (std::chrono::milliseconds (2));
+        }
+    });
+
+    bool replacementOutputFinite = true;
+    float replacementPeak = 0.0f;
+    juce::AudioBuffer<float> replacementAudio (2, 512);
+    for (int block = 0; block < 100; ++block)
+    {
+        for (int channel = 0; channel < replacementAudio.getNumChannels(); ++channel)
+            for (int sample = 0; sample < replacementAudio.getNumSamples(); ++sample)
+                replacementAudio.setSample (channel, sample, 0.1f);
+        processor->processBlock (replacementAudio, midi);
+        for (int channel = 0; channel < replacementAudio.getNumChannels(); ++channel)
+            for (int sample = 0; sample < replacementAudio.getNumSamples(); ++sample)
+        {
+            const auto value = replacementAudio.getSample (channel, sample);
+            replacementOutputFinite = replacementOutputFinite && std::isfinite (value);
+            replacementPeak = std::max (replacementPeak, std::abs (value));
+        }
+        std::this_thread::sleep_for (std::chrono::milliseconds (1));
+    }
+    irUpdater.join();
+    check (acceptedUpdates.load (std::memory_order_relaxed) > 0,
+           "control thread can enqueue IR replacements during playback");
+    check (replacementOutputFinite, "audio remains finite during concurrent IR replacement");
+    check (replacementPeak < 0.08f,
+           "concurrent IR replacement never leaks the unprocessed dry input");
+
     processor->releaseResources();
 
     if (failures == 0) std::cout << "All CabMicIR processor smoke tests passed.\n";
