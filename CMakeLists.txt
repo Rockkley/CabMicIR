@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.10.1 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.11.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -67,10 +67,8 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/PluginProcessor.h
             Source/PluginEditor.cpp
             Source/PluginEditor.h
-            Source/IRLibrary.cpp
-            Source/IRLibrary.h
-            Source/PositionInterpolator.cpp
-            Source/PositionInterpolator.h
+            Source/Parameters.cpp
+            Source/IrData.cpp
             Source/ConvolutionEngine.cpp
             Source/ConvolutionEngine.h
             Source/RadialMixer.cpp
@@ -81,6 +79,8 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/FractionalDelay.h
             Source/GUI/CabinetView.cpp
             Source/GUI/CabinetView.h
+            Source/GUI/SlotRow.cpp
+            Source/GUI/PhasePanel.cpp
     )
 
     target_compile_definitions(CabMicIR
@@ -102,7 +102,7 @@ if(CABMICIR_BUILD_PLUGIN)
     )
 
     if(MSVC)
-        target_compile_options(CabMicIR PRIVATE /W4 /permissive-)
+        target_compile_options(CabMicIR PRIVATE /W4 /permissive- /utf-8)
     else()
         target_compile_options(CabMicIR PRIVATE -Wall -Wextra -Wpedantic)
     endif()
@@ -116,21 +116,6 @@ endif()
 # executable is only a test runner and has no plugin format or JUCE dependency.
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(CabMicIRPositioningTests
-        Tests/PositioningTests.cpp
-        Source/RadialMixer.cpp
-        Source/IRLibrary.cpp
-        Source/PositionInterpolator.cpp
-    )
-    target_include_directories(CabMicIRPositioningTests PRIVATE Source)
-    target_compile_features(CabMicIRPositioningTests PRIVATE cxx_std_20)
-    if(MSVC)
-        target_compile_options(CabMicIRPositioningTests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(CabMicIRPositioningTests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME CabMicIR.Positioning COMMAND CabMicIRPositioningTests)
-
     add_executable(CabMicIRRadialMixerTests
         Tests/RadialMixerTests.cpp
         Source/RadialMixer.cpp
@@ -146,6 +131,7 @@ if(BUILD_TESTING)
     add_executable(CabMicIRPhaseAlignmentTests
         Tests/PhaseAlignmentTests.cpp
         Source/PhaseAlignmentAnalyzer.cpp
+        Source/RadialMixer.cpp
     )
     target_include_directories(CabMicIRPhaseAlignmentTests PRIVATE Source)
     target_compile_features(CabMicIRPhaseAlignmentTests PRIVATE cxx_std_20)
@@ -157,8 +143,8 @@ if(BUILD_TESTING)
     add_test(NAME CabMicIR.PhaseAlignment COMMAND CabMicIRPhaseAlignmentTests)
 
 
-    # Exercise the actual processor code against JUCE, including host-state recall,
-    # sample-rate changes, IR blend persistence, finite audio output and bypass.
+    # Exercise the real processor and check its audio output: state recall, bypass,
+    # concurrent edits, export and A/B.
     if(CABMICIR_BUILD_PLUGIN)
         add_executable(CabMicIRProcessorSmokeTests
             Tests/ProcessorSmokeTests.cpp
@@ -179,6 +165,6 @@ if(BUILD_TESTING)
             juce::juce_recommended_warning_flags
         )
         add_test(NAME CabMicIR.ProcessorSmoke COMMAND CabMicIRProcessorSmokeTests)
-        set_tests_properties(CabMicIR.ProcessorSmoke PROPERTIES TIMEOUT 60)
+        set_tests_properties(CabMicIR.ProcessorSmoke PROPERTIES TIMEOUT 180)
     endif()
 endif()

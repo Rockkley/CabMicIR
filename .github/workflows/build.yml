@@ -2,7 +2,7 @@ name: Build CabMicIR
 
 "on":
   push:
-    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, feature/phase-alignment-navigation, fix/spatial-identity-ui-0.10.1, feature/volume-driven-wave-guides, fix/state-restore-lock-free-audio, release/cabmicir-solo-0.3.0 ]
+    branches: [ main, master, radial-product-name-build, feature/per-ir-distance-controls, feature/solo-ui-cleanup, feature/names-levels-modes, feature/ir-table-ui-polish, feature/phase-alignment-hotspots, feature/phase-alignment-navigation, fix/spatial-identity-ui-0.10.1, feature/volume-driven-wave-guides, release/cabmicir-solo-0.3.0, fix/state-restore-lock-free-audio, "audit/**" ]
   pull_request:
   workflow_dispatch:
 
@@ -22,6 +22,10 @@ jobs:
         include:
           - label: Windows x64
             os: windows-2022
+          - label: Linux x64
+            os: ubuntu-24.04
+          - label: macOS Universal
+            os: macos-14
 
     runs-on: ${{ matrix.os }}
 
@@ -66,7 +70,7 @@ jobs:
       - name: Build all plugin formats
         run: cmake --build build --config Release --parallel
 
-      - name: Run positioning tests
+      - name: Run tests
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Download pluginval (Linux)

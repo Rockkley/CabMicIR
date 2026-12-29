@@ -1,58 +1,80 @@
 #pragma once
+
 #include <juce_dsp/juce_dsp.h>
+#include "BlendModel.h"
 #include "FractionalDelay.h"
+#include "IrData.h"
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
-#include <vector>
-namespace cabmicir {
-struct WeightedImpulseResponse { juce::AudioBuffer<float> audio; double sampleRate = 44100.0; float weight = 0.0f; juce::String id; };
-struct PreparedImpulseResponseSet
-{
-    std::array<juce::AudioBuffer<float>, 8> audio;
-    std::array<double, 8> sampleRates {};
-    std::array<float, 8> weights {};
-    std::array<bool, 8> stereo {};
-    std::size_t count = 0;
-};
-/** Fixed-capacity pool of partitioned convolvers. */
 
-class ConvolutionEngine {
+namespace cabmicir
+{
+/** Eight fixed IR slots, each with its own convolver.
+
+    Threading: the audio thread never locks, waits, allocates or frees. A new IR is
+    turned into a fully prepared "voice" on the calling thread, handed over through
+    an atomic pointer, crossfaded in, and handed back through another one to be
+    deleted off the audio thread.
+
+    prepare(), setImpulse() and collectGarbage() must be serialised by the caller;
+    prepare() additionally requires that process() is not running. */
+class ConvolutionEngine
+{
 public:
-    static constexpr std::size_t maximumSimultaneousIRs = 8;
-    ConvolutionEngine(); ~ConvolutionEngine();
+    static constexpr std::size_t maximumSlots = RadialMixer::maximumIRs;
+
+    ConvolutionEngine();
+    ~ConvolutionEngine();
     ConvolutionEngine (const ConvolutionEngine&) = delete;
     ConvolutionEngine& operator= (const ConvolutionEngine&) = delete;
-    void prepare (double sampleRate, int maximumBlockSize, int channels, double crossfadeTimeMs = 50.0);
-    void reset() noexcept;
-    bool setImpulseResponses (const std::vector<WeightedImpulseResponse>& responses);
-    /** Build this payload on a control thread, then consume it from process(). */
-    static bool prepareImpulseResponseSet (const std::vector<WeightedImpulseResponse>& responses,
-                                           PreparedImpulseResponseSet& destination);
-    /** Wait-free handoff to JUCE Convolution; call only from the audio thread. */
-    void setPreparedImpulseResponses (PreparedImpulseResponseSet& prepared) noexcept;
-    void setTargetWeights (const std::vector<float>& weights) noexcept;
-    void setTargetWeights (const std::array<float, maximumSimultaneousIRs>& weights, std::size_t count) noexcept;
-    void setTargetSlotMix (std::size_t slot, float gain, double delayMs, float pan = 0.0f, bool invertPhase = false,
-                           float volumeGain = 1.0f, float lowPassHz = 20000.0f, float highPassHz = 0.0f) noexcept;
+
+    // Control side
+    void prepare (double sampleRate, int maximumBlockSize, int channels);
+    void setImpulse (std::size_t slot, IrPtr impulse);   // nullptr empties the slot
+    void collectGarbage() noexcept;
+
+    /** Any thread: clear all tails at the start of the next block. */
+    void requestReset() noexcept { resetRequested.store (true); }
+
+    // Audio side
+    /** Accepts pending voices; returns a bit mask of the occupied slots. */
+    std::uint8_t beginBlock() noexcept;
+    double onsetSeconds (std::size_t slot) const noexcept;
+    bool isFadingOut() const noexcept;
+    /** Overwrites wet with the sum of all slots. numSamples <= maximumBlockSize. */
+    void process (const juce::AudioBuffer<float>& input, int startSample, int numSamples,
+                  const BlendMix& mix, juce::AudioBuffer<float>& wet) noexcept;
+
+    float getSlotLevel (std::size_t slot) const noexcept;
+
     /** Stereo balance gains; centre leaves both channels unchanged. */
     static std::array<float, 2> stereoBalanceGains (float pan) noexcept;
-    void clearImpulseResponses() noexcept;
-    void setDryWet (float wet) noexcept;
-    void setBypassed (bool shouldBypass) noexcept;
-    void process (juce::AudioBuffer<float>& buffer) noexcept;
-    void process (juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
-    float getSlotLevel (std::size_t slot) const noexcept;
-    static double depthToDelayMs (double deltaY, double yUnitsPerMeter, double manualTrimMs = 0.0) noexcept;
+
 private:
+    struct Voice;
     struct Slot;
-    std::array<std::unique_ptr<Slot>, maximumSimultaneousIRs> slots;
-    juce::AudioBuffer<float> wetAccumulator, dryCopy;
+
+    std::unique_ptr<Voice> makeVoice (IrPtr impulse);
+    void processSlot (Slot&, const juce::AudioBuffer<float>&, int, int, const SlotMix&,
+                      juce::AudioBuffer<float>&) noexcept;
+    void applyReset() noexcept;
+
+    // All convolvers share one JUCE loader queue, which allows a single producer at a
+    // time. The control side holds queueBusy while loading; the audio side only tries.
+    juce::dsp::ConvolutionMessageQueue queue;
+    std::atomic_flag queueBusy = ATOMIC_FLAG_INIT;
+
+    std::array<std::unique_ptr<Slot>, maximumSlots> slots;
+    std::array<IrPtr, maximumSlots> impulses;            // control side
+    juce::AudioBuffer<float> currentScratch, previousScratch;
+    std::atomic<bool> resetRequested { false };
     double currentSampleRate = 44100.0;
     int preparedChannels = 2, preparedBlockSize = 512;
-    float currentWet = 1.0f;
-    double smoothingCoefficient = 1.0;
-    std::atomic<float> targetWet { 1.0f };
-    std::atomic<bool> bypassed { false };
+    double smoothing = 1.0;
+    float voiceFadeStep = 1.0f;
+    bool prepared = false;
+    bool primed = false;                                 // false until the first block after prepare
 };
 } // namespace cabmicir

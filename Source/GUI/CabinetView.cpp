@@ -102,7 +102,7 @@ void CabinetView::paint (juce::Graphics& g)
     g.drawText ("SPEAKER / IR FIELD", 0, 8, getWidth(), 18, juce::Justification::centred);
     g.setColour (muted);
     g.setFont (juce::Font (10.0f));
-    g.drawText ("DRAG IR POINTS AROUND THE RIM  •  MOVE THE MICROPHONE INSIDE THE FIELD",
+    g.drawText (juce::String::fromUTF8 ("DRAG IR POINTS AROUND THE RIM  •  MOVE THE MICROPHONE INSIDE THE FIELD"),
                 4, getHeight() - 22, getWidth() - 8, 16, juce::Justification::centred);
 
 
@@ -294,7 +294,7 @@ void CabinetView::paint (juce::Graphics& g)
         g.drawRoundedRectangle (bounds, 7.0f, 1.0f);
         g.setColour (text);
         g.setFont (juce::Font (10.5f, juce::Font::bold));
-        g.drawText ("IR " + juce::String (hoveredSlot + 1) + "  ·  "
+        g.drawText ("IR " + juce::String (hoveredSlot + 1) + juce::String::fromUTF8 ("  ·  ")
                     + slotNames[index].substring (0, 27),
                     juce::Rectangle<float> (x + 9.0f, y + 5.0f, tooltipWidth - 18.0f, 16.0f),
                     juce::Justification::centredLeft, true);
@@ -382,6 +382,7 @@ void CabinetView::updateSlotFromPoint (int slot, juce::Point<float> point)
 void CabinetView::setSlotName (int slot, const juce::String& name)
 {
     if (slot < 0 || slot >= 8) return;
+    if (slotNames[static_cast<std::size_t> (slot)] == name) return;
     slotNames[static_cast<std::size_t> (slot)] = name;
     repaint();
 }
@@ -389,8 +390,10 @@ void CabinetView::setSlotName (int slot, const juce::String& name)
 void CabinetView::setSlotWeight (int slot, float weight, int microphoneIndex)
 {
     if (slot < 0 || slot >= 8 || microphoneIndex < 0 || microphoneIndex >= 2) return;
-    slotWeights[static_cast<std::size_t> (microphoneIndex)][static_cast<std::size_t> (slot)]
-        = juce::jlimit (0.0f, 1.0f, weight);
+    auto& stored = slotWeights[static_cast<std::size_t> (microphoneIndex)][static_cast<std::size_t> (slot)];
+    const auto value = juce::jlimit (0.0f, 1.0f, weight);
+    if (juce::exactlyEqual (stored, value)) return;
+    stored = value;
     repaint();
 }
 
@@ -399,6 +402,7 @@ void CabinetView::setSlotAngle (int slot, float angleDegrees)
     if (slot < 0 || slot >= 8 || ! std::isfinite (angleDegrees)) return;
     auto angle = std::fmod (angleDegrees, 360.0f);
     if (angle < 0.0f) angle += 360.0f;
+    if (juce::exactlyEqual (slotAngles[static_cast<std::size_t> (slot)], angle)) return;
     slotAngles[static_cast<std::size_t> (slot)] = angle;
     repaint();
 }
@@ -406,6 +410,8 @@ void CabinetView::setSlotAngle (int slot, float angleDegrees)
 void CabinetView::setSlotState (int slot, bool solo, bool mute, bool phaseInverted)
 {
     if (slot < 0 || slot >= 8) return;
+    const auto index = static_cast<std::size_t> (slot);
+    if (slotSolo[index] == solo && slotMute[index] == mute && slotPhaseInverted[index] == phaseInverted) return;
     slotSolo[static_cast<std::size_t> (slot)] = solo;
     slotMute[static_cast<std::size_t> (slot)] = mute;
     slotPhaseInverted[static_cast<std::size_t> (slot)] = phaseInverted;
@@ -448,12 +454,12 @@ void CabinetView::advanceViewModeAnimations()
     {
         return value + (target - value) * 0.22f;
     };
+    const auto previousNames = namesOpacity, previousLevels = levelsOpacity;
     namesOpacity = approach (namesOpacity, namesTargetOpacity);
     levelsOpacity = approach (levelsOpacity, levelsTargetOpacity);
     if (std::abs (namesOpacity - namesTargetOpacity) < 0.01f) namesOpacity = namesTargetOpacity;
     if (std::abs (levelsOpacity - levelsTargetOpacity) < 0.01f) levelsOpacity = levelsTargetOpacity;
-    if (std::abs (namesOpacity - namesTargetOpacity) > 0.005f
-        || std::abs (levelsOpacity - levelsTargetOpacity) > 0.005f)
+    if (! juce::exactlyEqual (namesOpacity, previousNames) || ! juce::exactlyEqual (levelsOpacity, previousLevels))
         repaint();
 }
 
@@ -463,8 +469,10 @@ void CabinetView::setSlotLevel (int slot, float level)
 
     // Keep the visual response tied directly to the current measured level:
     // both attack and release are immediate, with no UI-side envelope smoothing.
-    slotLevels[static_cast<std::size_t> (slot)] =
-        std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+    const auto value = std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
+    if (juce::exactlyEqual (slotLevels[static_cast<std::size_t> (slot)], value)) return;
+    slotLevels[static_cast<std::size_t> (slot)] = value;
+    if (levelsVisible) repaint();
 }
 
 void CabinetView::setPhaseAlignmentPoints (const std::array<juce::Point<float>, 10>& points, int count)
@@ -477,7 +485,9 @@ void CabinetView::setPhaseAlignmentPoints (const std::array<juce::Point<float>, 
 void CabinetView::setLevelAnimationPhase (float phase)
 {
     levelAnimationPhase = std::isfinite (phase) ? std::fmod (phase + 1.0f, 1.0f) : 0.0f;
-    if (levelsVisible) repaint();
+    // The waves only move while something is audible.
+    const auto audible = std::any_of (slotLevels.begin(), slotLevels.end(), [] (float level) { return level > 0.0f; });
+    if (levelsVisible && audible) repaint();
 }
 
 void CabinetView::mouseDown (const juce::MouseEvent& event)

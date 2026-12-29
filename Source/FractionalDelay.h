@@ -12,6 +12,8 @@ public:
     void prepare (double sampleRate, int channels, double maximumDelayMs,
                   double smoothingTimeMs = 20.0);
     void reset() noexcept;
+    /** Jump to the target delay and gain without gliding (start of playback). */
+    void snapToTarget() noexcept { currentDelaySamples = targetDelaySamples; currentGain = targetGain; }
     void setDelaySamples (double samples) noexcept;
     void setDelayMs (double milliseconds) noexcept;
     void setGain (float newGain) noexcept;
