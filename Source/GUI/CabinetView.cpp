@@ -20,7 +20,7 @@ juce::Point<float> CabinetView::fieldCentre() const
 float CabinetView::fieldRadius() const
 {
     // Leaves room above and below for names, and the hint line.
-    return std::max (30.0f, std::min (getWidth() * 0.5f - 110.0f, getHeight() * 0.5f - 46.0f));
+    return std::max (30.0f, std::min (getWidth() * 0.5f - 120.0f, getHeight() * 0.5f - 52.0f));
 }
 
 juce::Point<float> CabinetView::slotPoint (int slot) const
@@ -58,18 +58,36 @@ void CabinetView::paint (juce::Graphics& g)
     const auto radius = fieldRadius();
     const auto circle = juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre);
 
-    g.setColour (theme::panel);
+    juce::ColourGradient surface (juce::Colour (0xff2b343e), centre.x - radius * 0.55f, centre.y - radius * 0.65f,
+                                  juce::Colour (0xff1a2027), centre.x + radius * 0.75f, centre.y + radius * 0.82f, true);
+    g.setGradientFill (surface);
     g.fillEllipse (circle);
-    g.setColour (theme::line);
-    g.drawEllipse (circle, 1.5f);
-    for (const auto fraction : { 0.33f, 0.66f })
-        g.drawEllipse (circle.withSizeKeepingCentre (circle.getWidth() * fraction, circle.getHeight() * fraction), 0.8f);
-    g.drawLine (centre.x - 6.0f, centre.y, centre.x + 6.0f, centre.y, 1.2f);
-    g.drawLine (centre.x, centre.y - 6.0f, centre.x, centre.y + 6.0f, 1.2f);
+    g.setColour (theme::accent.withAlpha (0.62f));
+    g.drawEllipse (circle, 2.0f);
 
-    for (int i = 0; i < 8; ++i)
-        if (slots[static_cast<std::size_t> (i)].loaded)
-            paintPath (g, i);
+    // Three rings and sixteen sectors, as in the original field.
+    for (int ring = 1; ring <= 3; ++ring)
+    {
+        g.setColour (juce::Colours::white.withAlpha (ring == 3 ? 0.12f : 0.065f));
+        g.drawEllipse (circle.withSizeKeepingCentre (radius * 0.5f * static_cast<float> (ring),
+                                                     radius * 0.5f * static_cast<float> (ring)), 1.0f);
+    }
+    for (int spoke = 0; spoke < 16; ++spoke)
+    {
+        const auto angle = static_cast<float> (spoke) * juce::MathConstants<float>::pi / 8.0f;
+        const juce::Point<float> direction { std::cos (angle), std::sin (angle) };
+        g.setColour (juce::Colours::white.withAlpha (spoke % 2 == 0 ? 0.10f : 0.045f));
+        g.drawLine ({ centre + direction * (radius * 0.22f), centre + direction * (radius * 0.91f) }, 1.0f);
+    }
+    g.setColour (theme::accent.withAlpha (0.13f));
+    g.fillEllipse (circle.withSizeKeepingCentre (14.0f, 14.0f));
+    g.setColour (theme::accent.withAlpha (0.6f));
+    g.drawEllipse (circle.withSizeKeepingCentre (14.0f, 14.0f), 1.0f);
+
+    if (levelsOpacity > 0.005f)
+        for (int i = 0; i < 8; ++i)
+            if (slots[static_cast<std::size_t> (i)].loaded)
+                paintWave (g, i);
 
     // Phase positions: small diamonds, clearly unlike the round IR markers.
     for (int i = 0; i < static_cast<int> (phasePoints.size()); ++i)
@@ -106,19 +124,7 @@ void CabinetView::paint (juce::Graphics& g)
         g.setFont (theme::font (13.0f, true));
         g.drawText (juce::String (i + 1), marker, juce::Justification::centred);
 
-        const auto outward = (point - centre) / radius;
-        juce::String text = slot.mute ? "muted" : juce::String (juce::roundToInt (slot.share * 100.0f)) + "%";
-        if (slot.solo) text = "solo " + text;
-        if (slot.inverted) text += juce::String::fromUTF8 (" ø");
-        if (namesVisible) text = slot.name.upToLastOccurrenceOf (".", false, true) + "  " + text;
-
-        g.setFont (theme::font (12.0f, i == selected));
-        const auto width = juce::jlimit (40.0f, 190.0f, juce::GlyphArrangement::getStringWidth (theme::font (12.0f, true), text) + 8.0f);
-        const auto halfExtent = std::abs (outward.x) * width * 0.5f + std::abs (outward.y) * 9.0f;
-        auto label = juce::Rectangle<float> (width, 18.0f).withCentre (point + outward * (halfExtent + markerRadius + 6.0f));
-        label = label.constrainedWithin (getLocalBounds().toFloat().withTrimmedBottom (22.0f));
-        g.setColour (i == selected ? theme::foreground : theme::muted);
-        g.drawFittedText (text, label.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+        paintLabel (g, i);
     }
 
     g.setColour (theme::muted);
@@ -144,34 +150,89 @@ void CabinetView::paint (juce::Graphics& g)
     }
 }
 
-void CabinetView::paintPath (juce::Graphics& g, int index) const
+void CabinetView::paintLabel (juce::Graphics& g, int index) const
 {
     const auto& slot = slots[static_cast<std::size_t> (index)];
-    const auto level = levelsVisible ? juce::jlimit (0.0f, 1.0f, levels[static_cast<std::size_t> (index)]) : 0.0f;
-    auto colour = theme::slotColour (index);
-    if (level > 0.85f)
-        colour = colour.interpolatedWith (theme::warning, juce::jlimit (0.0f, 1.0f, (level - 0.85f) / 0.15f));
+    const auto point = slotPoint (index);
+    const auto outward = (point - fieldCentre()) / fieldRadius();
 
+    const auto name = slot.name.upToLastOccurrenceOf (".", false, true);
+    juce::String info = slot.mute ? "muted" : juce::String (juce::roundToInt (slot.share * 100.0f)) + "%";
+    if (slot.solo) info = "solo " + info;
+    if (slot.showDelay) info += "   " + juce::String (slot.delayMs, 1) + " ms";
+    if (slot.inverted) info += juce::String::fromUTF8 ("   ø");
+
+    const auto width = juce::jlimit (96.0f, 170.0f,
+        std::max (juce::GlyphArrangement::getStringWidth (theme::font (12.0f, true), name) + 18.0f,
+                  juce::GlyphArrangement::getStringWidth (theme::font (11.5f, true), info) + 8.0f));
+    const auto halfExtent = std::abs (outward.x) * width * 0.5f + std::abs (outward.y) * 17.0f;
+    // Top and bottom markers have no room above or below them, so their label goes beside.
+    const auto offset = std::abs (outward.y) > 0.85f
+        ? juce::Point<float> ((outward.x < -0.05f ? -1.0f : 1.0f) * (width * 0.5f + markerRadius + 10.0f), 0.0f)
+        : outward * (halfExtent + markerRadius + 4.0f);
+    auto block = juce::Rectangle<float> (width, 34.0f).withCentre (point + offset);
+    block = block.constrainedWithin (getLocalBounds().toFloat().withTrimmedBottom (20.0f));
+
+    const auto nameBox = block.removeFromTop (20.0f);
+    if (namesOpacity > 0.005f)
+    {
+        g.setColour (theme::panel.withAlpha (0.92f * namesOpacity));
+        g.fillRoundedRectangle (nameBox, 5.0f);
+        g.setColour (theme::accent.withAlpha (0.82f * namesOpacity));
+        g.drawRoundedRectangle (nameBox, 5.0f, 0.9f);
+        g.setColour (theme::foreground.withAlpha (namesOpacity));
+        g.setFont (theme::font (12.0f, true));
+        g.drawFittedText (name, nameBox.reduced (6.0f, 1.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    }
+    g.setColour (index == selected ? theme::foreground : theme::muted);
+    g.setFont (theme::font (11.5f, index == selected));
+    g.drawText (info, block, juce::Justification::centred);
+}
+
+// The level meter of the original design: a sine wave from the IR to the mic whose height and
+// colour (green, yellow, red) follow the measured level, with a pulse travelling along it.
+void CabinetView::paintWave (juce::Graphics& g, int index) const
+{
+    const auto level = juce::jlimit (0.0f, 1.0f, levels[static_cast<std::size_t> (index)]);
+    auto meter = juce::Colour (0xff42d58a).interpolatedWith (juce::Colour (0xffffd15c),
+                     juce::jlimit (0.0f, 1.0f, (level - 0.55f) / 0.30f));
+    if (level > 0.85f)
+        meter = juce::Colour (0xffffd15c).interpolatedWith (juce::Colour (0xffff5d62),
+                    juce::jlimit (0.0f, 1.0f, (level - 0.85f) / 0.15f));
+
+    constexpr int segments = 56;
+    constexpr float waveCycles = 5.5f;
     const auto start = slotPoint (index);
     const auto axis = micPoint() - start;
     const auto length = axis.getDistanceFromOrigin();
-    if (length < 1.0f) return;
-    const juce::Point<float> side { -axis.y / length, axis.x / length };
-
-    // A wave from the IR to the mic; its height follows the measured level of that IR.
-    juce::Path path;
-    path.startNewSubPath (start);
-    for (int step = 1; step <= 48; ++step)
+    const auto direction = length > 0.001f ? axis / length : juce::Point<float> (1.0f, 0.0f);
+    const juce::Point<float> side { -direction.y, direction.x };
+    const auto amplitude = juce::jmin (14.0f, length * 0.045f) * level;
+    const auto wavePoint = [&] (float t)
     {
-        const auto t = static_cast<float> (step) / 48.0f;
-        const auto wave = std::sin ((t * 5.0f - animation) * juce::MathConstants<float>::twoPi)
-                          * std::sin (t * juce::MathConstants<float>::pi)
-                          * juce::jmin (12.0f, length * 0.05f) * level;
-        path.lineTo (start + axis * t + side * wave);
+        const auto angle = (t * waveCycles + animation) * juce::MathConstants<float>::twoPi;
+        const auto envelope = std::sin (t * juce::MathConstants<float>::pi);
+        return start + axis * t + side * (std::sin (angle) * amplitude * envelope);
+    };
+
+    juce::Path wave;
+    wave.startNewSubPath (wavePoint (0.0f));
+    for (int segment = 1; segment <= segments; ++segment)
+        wave.lineTo (wavePoint (static_cast<float> (segment) / segments));
+    g.setColour (meter.withAlpha ((0.18f + 0.30f * level) * levelsOpacity));
+    g.strokePath (wave, juce::PathStrokeType (5.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    for (int segment = 0; segment < segments; ++segment)
+    {
+        const auto t0 = static_cast<float> (segment) / segments;
+        const auto t1 = static_cast<float> (segment + 1) / segments;
+        const auto travel = std::fmod (1.0f - animation + (t0 + t1) * 0.5f * 1.35f, 1.0f);
+        const auto pulse = std::max (0.0f, 1.0f - std::min (travel, 1.0f - travel) * 7.0f);
+        const auto brightness = 0.22f + level * 0.35f + pulse * (0.25f + level * 0.75f);
+        g.setColour (meter.interpolatedWith (juce::Colours::white, juce::jlimit (0.0f, 0.92f, brightness))
+                          .withAlpha ((0.30f + 0.70f * level) * levelsOpacity));
+        g.drawLine ({ wavePoint (t0), wavePoint (t1) }, 2.2f + level * 1.2f);
     }
-    const auto alpha = slot.share <= 0.0f ? 0.1f : (index == selected ? 0.95f : 0.45f);
-    g.setColour (colour.withAlpha (alpha));
-    g.strokePath (path, juce::PathStrokeType (index == selected ? 2.4f : 1.6f, juce::PathStrokeType::curved));
 }
 
 void CabinetView::paintMic (juce::Graphics& g) const
@@ -248,6 +309,25 @@ void CabinetView::mouseDown (const juce::MouseEvent& event)
     }
 
     const auto onMic = event.position.getDistanceFrom (micPoint()) <= 24.0f;
+
+    // Right button: a double click on the mic centres it; it never drags or jumps.
+    if (event.mods.isRightButtonDown())
+    {
+        if (onMic && event.getNumberOfClicks() >= 2)
+        {
+            for (auto* id : { "micAX", "micAY" })
+            {
+                auto* parameter = parameters.getParameter (id);
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (0.5f);
+                parameter->endChangeGesture();
+            }
+            if (onMicMoved) onMicMoved();
+            repaint();
+        }
+        return;
+    }
+
     if (! onMic)
         if (const auto candidate = phasePointAt (event.position); candidate >= 0)
         {
@@ -334,23 +414,42 @@ void CabinetView::setPhasePoints (std::vector<PhasePoint> points, int chosen)
     repaint();
 }
 
-void CabinetView::setNamesVisible (bool visible)  { namesVisible = visible; repaint(); }
-void CabinetView::setLevelsVisible (bool visible) { levelsVisible = visible; repaint(); }
+void CabinetView::setNamesVisible (bool visible, bool animated)
+{
+    namesTarget = visible ? 1.0f : 0.0f;
+    if (! animated) namesOpacity = namesTarget;
+    repaint();
+}
+
+void CabinetView::setLevelsVisible (bool visible, bool animated)
+{
+    levelsTarget = visible ? 1.0f : 0.0f;
+    if (! animated) levelsOpacity = levelsTarget;
+    repaint();
+}
 
 void CabinetView::setSlotLevel (int slot, float level)
 {
     // Immediate attack and release, as intended by the original design.
-    const auto value = std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
-    auto& stored = levels[static_cast<std::size_t> (slot)];
-    if (juce::exactlyEqual (stored, value)) return;
-    stored = value;
-    if (levelsVisible) repaint();
+    levels[static_cast<std::size_t> (slot)] = std::isfinite (level) ? juce::jlimit (0.0f, 1.0f, level) : 0.0f;
 }
 
-void CabinetView::setAnimationPhase (float phase)
+void CabinetView::animate (float wavePhase)
 {
-    animation = phase;
-    const auto audible = std::any_of (levels.begin(), levels.end(), [] (float level) { return level > 0.0f; });
-    if (levelsVisible && audible) repaint();
+    auto fading = false;
+    const auto approach = [&fading] (float& value, float target)
+    {
+        if (juce::exactlyEqual (value, target)) return;
+        value += (target - value) * 0.22f;
+        if (std::abs (value - target) < 0.01f) value = target;
+        fading = true;
+    };
+    approach (namesOpacity, namesTarget);
+    approach (levelsOpacity, levelsTarget);
+    animation = wavePhase;
+
+    const auto waves = levelsOpacity > 0.005f
+        && std::any_of (slots.begin(), slots.end(), [] (const Slot& slot) { return slot.loaded; });
+    if (fading || waves) repaint();
 }
 } // namespace cabmicir

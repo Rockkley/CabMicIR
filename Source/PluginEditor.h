@@ -32,6 +32,7 @@ private:
     void refreshBlend (bool force);
     void moveMicTo (const cabmicir::PhaseAlignmentAnalyzer::Point& point);
     void showPhasePoints();
+    void showMaximumDelay (bool shouldShow);
     void saveUiState();
     int findFreeSlot() const;
     void showStatus (const juce::String& message);
@@ -49,7 +50,7 @@ private:
     juce::TextButton distanceGainButton { "Distance sets level" }, distanceDelayButton { "Distance sets delay" };
     juce::TextButton namesButton { "Names" }, levelsButton { "Levels" }, graphButton { "Graph" };
     juce::TextButton compareAButton { "A" }, compareBButton { "B" }, exportButton { "Export WAV" };
-    juce::TextButton alignButton { "Align IR onsets" };
+    juce::TextButton alignButton { "Align IR onsets" }, delayMoreButton;
     juce::ComboBox scaleBox;
     juce::Slider wetSlider, outputSlider, maximumDelaySlider;
     std::array<std::unique_ptr<cabmicir::SlotCard>, slotCount> cards;

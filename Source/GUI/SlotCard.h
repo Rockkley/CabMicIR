@@ -34,7 +34,7 @@ private:
     bool expanded = false, missing = false;
     juce::String name;
     juce::TextButton soloButton { "S" }, muteButton { "M" };
-    juce::TextButton phaseButton { "Invert phase" }, replaceButton { "Replace" }, removeButton { "Remove" };
+    juce::TextButton phaseButton, replaceButton { "Replace" }, removeButton;
     std::array<juce::Slider, sliderCount> sliders;
     std::array<juce::Label, sliderCount> captions;
     std::array<std::unique_ptr<SliderAttachment>, sliderCount> sliderAttachments;

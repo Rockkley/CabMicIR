@@ -14,7 +14,7 @@ public:
     struct Slot
     {
         juce::String name;
-        bool loaded = false, solo = false, mute = false, inverted = false;
+        bool loaded = false, solo = false, mute = false, inverted = false, showDelay = false;
         float angleDegrees = 0.0f, share = 0.0f, gainDb = 0.0f, delayMs = 0.0f;
         bool operator== (const Slot&) const = default;
     };
@@ -29,10 +29,11 @@ public:
     void setSlot (int index, const Slot& value);
     void setSelectedSlot (int slot);
     void setPhasePoints (std::vector<PhasePoint> points, int chosen);
-    void setNamesVisible (bool visible);
-    void setLevelsVisible (bool visible);
+    void setNamesVisible (bool visible, bool animate = true);
+    void setLevelsVisible (bool visible, bool animate = true);
     void setSlotLevel (int slot, float level);
-    void setAnimationPhase (float phase);
+    /** One UI frame: advances the fades and the waves. */
+    void animate (float wavePhase);
 
     std::function<void (int)> onSlotClicked, onPhasePointClicked;
     std::function<void (int, float)> onSlotMoved;
@@ -54,7 +55,8 @@ private:
     int phasePointAt (juce::Point<float>) const;
     void toggleParameter (const juce::String& id);
     void moveMic (juce::Point<float>);
-    void paintPath (juce::Graphics&, int slot) const;
+    void paintWave (juce::Graphics&, int slot) const;
+    void paintLabel (juce::Graphics&, int slot) const;
     void paintMic (juce::Graphics&) const;
     void paintBubble (juce::Graphics&, juce::Point<float> anchor, const juce::String& title,
                       const juce::String& detail, juce::Colour) const;
@@ -63,7 +65,7 @@ private:
     std::array<Slot, 8> slots {};
     std::array<float, 8> levels {};
     std::vector<PhasePoint> phasePoints;
-    bool namesVisible = true, levelsVisible = true;
+    float namesOpacity = 1.0f, namesTarget = 1.0f, levelsOpacity = 1.0f, levelsTarget = 1.0f;
     float animation = 0.0f;
     int selected = -1, hoveredSlot = -1, hoveredPoint = -1, chosenPoint = -1;
     int draggingSlot = -1;

@@ -16,7 +16,10 @@ SlotCard::SlotCard (int slot, juce::AudioProcessorValueTreeState& state) : slotI
     }
     soloButton.setTooltip ("Solo this IR");
     muteButton.setTooltip ("Mute this IR");
-    phaseButton.setTooltip ("Flip the polarity of this IR");
+    phaseButton.setTooltip ("Invert phase");
+    phaseButton.setComponentID ("phase");
+    removeButton.setTooltip ("Remove this IR");
+    removeButton.setComponentID ("delete");
 
     for (auto* button : { &replaceButton, &removeButton })
         addAndMakeVisible (button);
@@ -139,8 +142,8 @@ void SlotCard::resized()
     }
     area.removeFromTop (3);
     auto actions = area.removeFromTop (22);
-    phaseButton.setBounds (actions.removeFromLeft (110));
-    removeButton.setBounds (actions.removeFromRight (76));
+    phaseButton.setBounds (actions.removeFromLeft (40));
+    removeButton.setBounds (actions.removeFromRight (40));
     actions.removeFromRight (6);
     replaceButton.setBounds (actions.removeFromRight (76));
 }

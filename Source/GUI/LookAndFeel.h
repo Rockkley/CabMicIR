@@ -68,6 +68,39 @@ public:
         }
     }
 
+    // Buttons with the component id "delete" or "phase" show an icon instead of text.
+    void drawButtonText (juce::Graphics& g, juce::TextButton& button, bool over, bool down) override
+    {
+        const auto id = button.getComponentID();
+        if (id != "delete" && id != "phase")
+        {
+            juce::LookAndFeel_V4::drawButtonText (g, button, over, down);
+            return;
+        }
+        const auto cx = static_cast<float> (button.getWidth()) * 0.5f;
+        const auto cy = static_cast<float> (button.getHeight()) * 0.5f;
+        g.setColour (button.findColour (button.getToggleState() ? juce::TextButton::textColourOnId
+                                                                : juce::TextButton::textColourOffId));
+        if (id == "delete")
+        {
+            g.drawRoundedRectangle (cx - 5.0f, cy - 4.0f, 10.0f, 11.0f, 1.5f, 1.6f);
+            g.drawLine (cx - 7.0f, cy - 6.0f, cx + 7.0f, cy - 6.0f, 1.6f);
+            g.drawLine (cx - 2.5f, cy - 8.5f, cx + 2.5f, cy - 8.5f, 1.6f);
+            g.drawLine (cx - 1.8f, cy - 1.0f, cx - 1.8f, cy + 4.0f, 1.2f);
+            g.drawLine (cx + 1.8f, cy - 1.0f, cx + 1.8f, cy + 4.0f, 1.2f);
+            return;
+        }
+        // Polarity: two opposing waveform lobes, as in the original icon.
+        for (const auto sign : { -1.0f, 1.0f })
+        {
+            juce::Path wave;
+            wave.startNewSubPath (cx - 6.0f, cy + 2.0f * sign);
+            wave.cubicTo (cx - 4.0f, cy + 7.0f * sign, cx - 1.0f, cy + 7.0f * sign, cx + 1.0f, cy + 2.0f * sign);
+            wave.cubicTo (cx + 3.0f, cy - 3.0f * sign, cx + 4.0f, cy - 3.0f * sign, cx + 6.0f, cy + 2.0f * sign);
+            g.strokePath (wave, juce::PathStrokeType (1.7f));
+        }
+    }
+
     juce::Font getTextButtonFont (juce::TextButton&, int height) override
     {
         return theme::font (juce::jmin (13.0f, static_cast<float> (height) * 0.6f), true);

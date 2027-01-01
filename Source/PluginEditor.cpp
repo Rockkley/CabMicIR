@@ -87,8 +87,8 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         view->setColour (juce::TextButton::textColourOffId, theme::muted);
         view->setToggleState (static_cast<bool> (ui.getProperty (key, true)), juce::dontSendNotification);
     }
-    cabinetView.setNamesVisible (namesButton.getToggleState());
-    cabinetView.setLevelsVisible (levelsButton.getToggleState());
+    cabinetView.setNamesVisible (namesButton.getToggleState(), false);
+    cabinetView.setLevelsVisible (levelsButton.getToggleState(), false);
     responseGraph.setVisible (graphButton.getToggleState());
     namesButton.onClick = [this] { cabinetView.setNamesVisible (namesButton.getToggleState()); saveUiState(); };
     levelsButton.onClick = [this] { cabinetView.setLevelsVisible (levelsButton.getToggleState()); saveUiState(); };
@@ -98,6 +98,12 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         resized();
         saveUiState();
     };
+
+    delayMoreButton.setClickingTogglesState (true);
+    delayMoreButton.setColour (juce::TextButton::buttonOnColourId, theme::line);
+    delayMoreButton.setColour (juce::TextButton::textColourOnId, theme::foreground);
+    button (delayMoreButton, "Show or hide the maximum distance delay");
+    delayMoreButton.onClick = [this] { showMaximumDelay (delayMoreButton.getToggleState()); };
 
     button (compareAButton, "Comparison setup A");
     button (compareBButton, "Comparison setup B (starts as a copy of A)");
@@ -156,6 +162,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     setSize (juce::jlimit (1100, 2200, width), juce::jlimit (700, 1500, height));
     if (scale != 100)
         setScaleFactor (static_cast<float> (scale) / 100.0f);
+    showMaximumDelay (static_cast<bool> (ui.getProperty ("delayShown", false)));
     sendLookAndFeelChange();   // slider number boxes made before being added pick up the look
     restoringUi = false;
     refreshSlots();
@@ -165,6 +172,16 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 CabMicIRAudioProcessorEditor::~CabMicIRAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
+}
+
+void CabMicIRAudioProcessorEditor::showMaximumDelay (bool shouldShow)
+{
+    delayMoreButton.setToggleState (shouldShow, juce::dontSendNotification);
+    delayMoreButton.setButtonText (shouldShow ? "<<" : ">>");
+    maximumDelayLabel.setVisible (shouldShow);
+    maximumDelaySlider.setVisible (shouldShow);
+    resized();
+    repaint();
 }
 
 void CabMicIRAudioProcessorEditor::saveUiState()
@@ -177,6 +194,7 @@ void CabMicIRAudioProcessorEditor::saveUiState()
     ui.setProperty ("names", namesButton.getToggleState(), nullptr);
     ui.setProperty ("levels", levelsButton.getToggleState(), nullptr);
     ui.setProperty ("graph", graphButton.getToggleState(), nullptr);
+    ui.setProperty ("delayShown", delayMoreButton.getToggleState(), nullptr);
     audioProcessor.setUiState (ui);
 }
 
@@ -207,7 +225,7 @@ void CabMicIRAudioProcessorEditor::timerCallback()
     for (int slot = 0; slot < slotCount; ++slot)
         cabinetView.setSlotLevel (slot, audioProcessor.getIRSlotLevel (slot));
     animationPhase = std::fmod (animationPhase + 0.035f, 1.0f);
-    cabinetView.setAnimationPhase (animationPhase);
+    cabinetView.animate (animationPhase);
 }
 
 void CabMicIRAudioProcessorEditor::showPhasePoints()
@@ -295,6 +313,22 @@ void CabMicIRAudioProcessorEditor::refreshBlend (bool force)
     shownSampleRate = sampleRate;
 
     const auto mix = computeBlend (controls);
+
+    // The percentages show each IR's distance-aware influence (closer in level or in time
+    // counts for more), as the original interface did.
+    std::array<RadialMixer::IRControl, slotCount> radial {};
+    for (std::size_t i = 0; i < radial.size(); ++i)
+    {
+        const auto& slot = controls.slots[i];
+        radial[i] = { slot.angleDegrees, slot.occupied, slot.mute, slot.solo };
+    }
+    RadialMixer::Settings settings;
+    settings.distanceControlsGain = controls.distanceControlsGain;
+    settings.distanceControlsDelay = controls.distanceControlsDelay;
+    settings.maximumDelayMs = controls.maximumDelayMs;
+    const auto influence = RadialMixer::influenceWeights (
+        radial, RadialMixer::calculate ({ controls.micX, controls.micY }, radial, settings));
+
     int audible = 0;
     for (int i = 0; i < slotCount; ++i)
     {
@@ -302,7 +336,9 @@ void CabMicIRAudioProcessorEditor::refreshBlend (bool force)
         const auto& slot = controls.slots[index];
         audible += slot.occupied && mix[index].weight > 0.0f ? 1 : 0;
         cabinetView.setSlot (i, { juce::File (slots[index].path).getFileName(), slot.occupied, slot.solo, slot.mute,
-                                  slot.invertPhase, static_cast<float> (slot.angleDegrees), mix[index].weight,
+                                  slot.invertPhase,
+                                  controls.distanceControlsDelay || controls.alignOnsets,
+                                  static_cast<float> (slot.angleDegrees), influence[index],
                                   juce::Decibels::gainToDecibels (mix[index].gain),
                                   static_cast<float> (mix[index].delayMs) });
     }
@@ -433,7 +469,8 @@ void CabMicIRAudioProcessorEditor::resized()
 
     auto footer = area.removeFromBottom (78);
     area.removeFromBottom (10);
-    delayArea = footer.removeFromLeft (juce::roundToInt (footer.getWidth() * 0.42f));
+    delayArea = footer.removeFromLeft (delayMoreButton.getToggleState()
+                                           ? juce::roundToInt (footer.getWidth() * 0.45f) : 200);
     footer.removeFromLeft (10);
     phaseArea = footer;
     auto delayContent = delayArea.reduced (12, 8);
@@ -441,6 +478,8 @@ void CabMicIRAudioProcessorEditor::resized()
     delayContent.removeFromTop (8);
     auto delayRow = delayContent.removeFromTop (30);
     alignButton.setBounds (delayRow.removeFromLeft (126).reduced (0, 2));
+    delayRow.removeFromLeft (6);
+    delayMoreButton.setBounds (delayRow.removeFromLeft (34).reduced (0, 2));
     delayRow.removeFromLeft (10);
     maximumDelayLabel.setBounds (delayRow.removeFromLeft (70));
     maximumDelaySlider.setBounds (delayRow);
