@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CabMicIR VERSION 0.11.0 LANGUAGES C CXX)
+project(CabMicIR VERSION 0.12.0 LANGUAGES C CXX)
 
 # Keep the language baseline explicit and consistent across all plugin formats.
 set(CMAKE_CXX_STANDARD 20)
@@ -79,7 +79,7 @@ if(CABMICIR_BUILD_PLUGIN)
             Source/FractionalDelay.h
             Source/GUI/CabinetView.cpp
             Source/GUI/CabinetView.h
-            Source/GUI/SlotRow.cpp
+            Source/GUI/SlotCard.cpp
             Source/GUI/PhasePanel.cpp
     )
 

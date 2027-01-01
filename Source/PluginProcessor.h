@@ -68,6 +68,10 @@ public:
     cabmicir::BlendControls getBlendControls() const;
     double getCurrentSampleRate() const noexcept { return currentSampleRate.load(); }
 
+    /** Window size and view switches. Stored in the project, not part of A/B. */
+    juce::ValueTree getUiState() const;
+    void setUiState (const juce::ValueTree& state);
+
     // A/B comparison of the whole setup (bypass excluded).
     int getActiveComparisonSlot() const noexcept { return activeComparison.load(); }
     void selectComparisonSlot (int index);
@@ -124,6 +128,7 @@ private:
     // parameter notification sent while a preset or A/B switch is being applied.
     mutable std::recursive_mutex stateMutex;
     std::array<Assignment, slotCount> assignments;
+    juce::ValueTree uiState { "UI" };
     std::map<juce::String, cabmicir::IrPtr> impulseCache;     // keeps A/B switching off the disk
     std::array<juce::ValueTree, 2> comparisonStates;
     std::atomic<int> activeComparison { 0 };

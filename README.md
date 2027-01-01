@@ -14,7 +14,9 @@ Formats: VST3 and Standalone (Windows, macOS, Linux), AU on macOS.
 - Eight IR slots on fixed positions; per slot solo, mute, polarity, pan, volume, high-pass, low-pass.
 - Distance → gain and distance → delay (0–24 ms), switchable independently.
 - Optional onset alignment (delays earlier IRs; files are never modified).
-- Summed frequency response graph.
+- Frequency response graph: the whole blend and the selected IR, with a cursor readout.
+- One colour per IR across the list, field and graph; only the selected IR shows all its controls.
+- Resizable from 1100×700; window size and view switches are saved with the project.
 - Phase search: positions where the audible IRs sum most coherently. The deviation in degrees is the
   magnitude-weighted difference between each IR's phase and the phase of the sum, 80 Hz – 5 kHz.
 - A/B comparison of the whole setup, stored with the project.

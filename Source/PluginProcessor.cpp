@@ -349,11 +349,24 @@ void CabMicIRAudioProcessor::pruneCacheLocked()
 // ---------------------------------------------------------------------------------------------
 // State, A/B
 
+juce::ValueTree CabMicIRAudioProcessor::getUiState() const
+{
+    const std::lock_guard lock (stateMutex);
+    return uiState.createCopy();
+}
+
+void CabMicIRAudioProcessor::setUiState (const juce::ValueTree& state)
+{
+    if (! state.hasType ("UI")) return;
+    const std::lock_guard lock (stateMutex);
+    uiState = state.createCopy();
+}
+
 juce::ValueTree CabMicIRAudioProcessor::captureStateLocked()
 {
     auto state = parameters.copyState();
     state.setProperty ("stateVersion", currentStateVersion, nullptr);
-    for (const auto* child : { "IRFilePaths", "AB" })
+    for (const auto* child : { "IRFilePaths", "AB", "UI" })
         state.removeChild (state.getChildWithName (child), nullptr);
 
     juce::ValueTree pathState ("IRFilePaths"), micNode ("MicA");
@@ -375,7 +388,7 @@ void CabMicIRAudioProcessor::applyStateLocked (const juce::ValueTree& saved, boo
 {
     auto parameterState = saved.createCopy();
     const auto micNode = saved.getChildWithName ("IRFilePaths").getChildWithName ("MicA");
-    for (const auto* child : { "IRFilePaths", "AB" })
+    for (const auto* child : { "IRFilePaths", "AB", "UI" })
         parameterState.removeChild (parameterState.getChildWithName (child), nullptr);
 
     const auto bypass = bypassParameter->load();
@@ -449,6 +462,7 @@ void CabMicIRAudioProcessor::getStateInformation (juce::MemoryBlock& destination
         if (const auto& other = comparisonStates[static_cast<std::size_t> (1 - active)]; other.isValid())
             comparison.addChild (other.createCopy(), -1, nullptr);
         state.addChild (comparison, -1, nullptr);
+        state.addChild (uiState.createCopy(), -1, nullptr);
     }
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destinationData);
@@ -469,6 +483,8 @@ void CabMicIRAudioProcessor::setStateInformation (const void* data, int sizeInBy
 
     const std::lock_guard lock (stateMutex);
     const auto comparison = state.getChildWithName ("AB");
+    if (const auto ui = state.getChildWithName ("UI"); ui.isValid())
+        uiState = ui.createCopy();
     const auto active = juce::jlimit (0, 1, static_cast<int> (comparison.getProperty ("active", 0)));
     comparisonStates = {};
     if (comparison.getNumChildren() > 0)

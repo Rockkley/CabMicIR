@@ -514,6 +514,26 @@ void keepsPhaseInversionAndSlotsIndependent()
     check (runDc (*p, 0.3f, 40) == 0.3f, "with no IRs the input passes through untouched");
 }
 
+void keepsWindowSettingsOutsideComparison()
+{
+    auto p = makeProcessor();
+    juce::ValueTree ui ("UI");
+    ui.setProperty ("width", 1234, nullptr);
+    ui.setProperty ("graph", false, nullptr);
+    p->setUiState (ui);
+    p->selectComparisonSlot (1);
+    ui.setProperty ("width", 1500, nullptr);
+    p->setUiState (ui);
+    p->selectComparisonSlot (0);
+    check (static_cast<int> (p->getUiState()["width"]) == 1500, "switching A/B does not move the window");
+    juce::MemoryBlock state;
+    p->getStateInformation (state);
+    auto q = makeProcessor();
+    q->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    check (static_cast<int> (q->getUiState()["width"]) == 1500 && ! static_cast<bool> (q->getUiState()["graph"]),
+           "window settings are saved with the project");
+}
+
 void resetClearsTails()
 {
     auto p = makeProcessor();
@@ -552,6 +572,7 @@ int main()
     alignsOnsets();
     keepsPhaseInversionAndSlotsIndependent();
     resetClearsTails();
+    keepsWindowSettingsOutsideComparison();
 
     if (failures == 0) std::cout << "All CabMicIR processor tests passed." << std::endl;
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

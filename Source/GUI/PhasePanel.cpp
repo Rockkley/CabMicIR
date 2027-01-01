@@ -5,63 +5,63 @@ namespace cabmicir
 PhasePanel::PhasePanel (juce::AudioProcessorValueTreeState& state)
 {
     for (auto* button : { &previousButton, &nextButton })
-    {
-        button->setComponentID (button == &previousButton ? "previousPhase" : "nextPhase");
-        button->setLookAndFeel (&looks->icons);
-        styleButton (*button);
-        addAndMakeVisible (*button);
-    }
-    previousButton.onClick = [this] { if (count > 0) choose ((selected + count - 1) % count); };
-    nextButton.onClick = [this] { if (count > 0) choose ((selected + 1) % count); };
+        addAndMakeVisible (button);
+    previousButton.setTooltip ("Previous in-phase mic position");
+    nextButton.setTooltip ("Next in-phase mic position");
+    previousButton.onClick = [this] { if (count > 0) choose (chosen <= 0 ? count - 1 : chosen - 1); };
+    nextButton.onClick = [this] { if (count > 0) choose ((chosen + 1) % count); };
 
-    styleButton (listButton);
-    listButton.onClick = [this]
-    {
-        juce::PopupMenu menu;
-        for (int i = 0; i < count; ++i)
-        {
-            const auto& point = points[static_cast<std::size_t> (i)];
-            menu.addItem (i + 1, juce::String (i + 1) + juce::String::fromUTF8 ("  ·  ")
-                                     + juce::String (point.phaseDeviationDegrees, 1)
-                                     + juce::String::fromUTF8 ("° deviation  ·  ")
-                                     + juce::String (point.score * 100.0, 0) + "% coherence",
-                          true, i == selected);
-        }
-        juce::Component::SafePointer<PhasePanel> safe (this);
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&listButton), [safe] (int result)
-        {
-            if (safe != nullptr && result > 0 && result <= safe->count)
-                safe->choose (result - 1);
-        });
-    };
-    addAndMakeVisible (listButton);
+    position.setFont (theme::font (13.0f, true));
+    position.setJustificationType (juce::Justification::centred);
+    position.setMinimumHorizontalScale (0.8f);
+    addAndMakeVisible (position);
 
-    caption.setText ("PHASE TOLERANCE", juce::dontSendNotification);
+    caption.setText ("Tolerance", juce::dontSendNotification);
+    caption.setFont (theme::font (12.0f));
     caption.setColour (juce::Label::textColourId, theme::muted);
-    caption.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
     addAndMakeVisible (caption);
 
     tolerance.setSliderStyle (juce::Slider::LinearHorizontal);
-    tolerance.setTextBoxStyle (juce::Slider::TextBoxRight, false, 48, 18);
-    tolerance.setTextValueSuffix (juce::String::fromUTF8 ("°"));
-    tolerance.setColour (juce::Slider::trackColourId, theme::accent);
+    tolerance.setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 20);
+    tolerance.setTooltip ("How far out of phase a suggested position may be");
     addAndMakeVisible (tolerance);
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
         state, "phaseToleranceDegrees", tolerance);
+    tolerance.textFromValueFunction = [] (double v)
+    {
+        return juce::String (juce::roundToInt (v)) + juce::String::fromUTF8 ("°");
+    };
+    tolerance.setTextBoxIsEditable (false);
+    tolerance.updateText();
     refresh();
 }
 
 void PhasePanel::setPoints (const Points& newPoints, int newCount)
 {
-    points = newPoints;
     count = juce::jlimit (0, static_cast<int> (points.size()), newCount);
-    selected = juce::jlimit (0, std::max (0, count - 1), selected);
+    // A new search replaces the list; nothing in it has been chosen yet.
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& a = points[static_cast<std::size_t> (i)];
+        const auto& b = newPoints[static_cast<std::size_t> (i)];
+        if (! juce::exactlyEqual (a.x, b.x) || ! juce::exactlyEqual (a.y, b.y)) { chosen = -1; break; }
+    }
+    if (chosen >= count) chosen = -1;
+    points = newPoints;
+    refresh();
+}
+
+void PhasePanel::setUnavailable (const juce::String& newReason)
+{
+    if (reason == newReason) return;
+    reason = newReason;
     refresh();
 }
 
 void PhasePanel::choose (int index)
 {
-    selected = index;
+    if (index < 0 || index >= getCount()) return;
+    chosen = index;
     refresh();
     if (onChoose)
         onChoose (points[static_cast<std::size_t> (index)]);
@@ -69,20 +69,28 @@ void PhasePanel::choose (int index)
 
 void PhasePanel::refresh()
 {
-    listButton.setButtonText (count > 0 ? "Position " + juce::String (selected + 1) + " of " + juce::String (count)
-                                        : juce::String ("No positions within tolerance"));
-    previousButton.setEnabled (count > 1);
-    nextButton.setEnabled (count > 1);
-    listButton.setEnabled (count > 0);
+    juce::String text = reason;
+    if (reason.isEmpty())
+    {
+        if (count == 0)       text = "None found: raise the tolerance";
+        else if (chosen < 0)  text = juce::String (count) + (count == 1 ? " position found" : " positions found");
+        else                  text = juce::String (chosen + 1) + " of " + juce::String (count) + ",  "
+                                     + juce::String (points[static_cast<std::size_t> (chosen)].phaseDeviationDegrees, 0)
+                                     + juce::String::fromUTF8 ("° off");
+    }
+    position.setText (text, juce::dontSendNotification);
+    previousButton.setEnabled (getCount() > 0);
+    nextButton.setEnabled (getCount() > 0);
 }
 
 void PhasePanel::resized()
 {
     auto row = getLocalBounds();
-    previousButton.setBounds (row.removeFromLeft (104).reduced (2, 1));
-    listButton.setBounds (row.removeFromLeft (300).reduced (2, 1));
-    nextButton.setBounds (row.removeFromLeft (104).reduced (2, 1));
-    caption.setBounds (row.removeFromLeft (112).reduced (4, 1));
-    tolerance.setBounds (row.reduced (4, 1));
+    previousButton.setBounds (row.removeFromLeft (30));
+    position.setBounds (row.removeFromLeft (190));
+    nextButton.setBounds (row.removeFromLeft (30));
+    row.removeFromLeft (12);
+    caption.setBounds (row.removeFromLeft (66));
+    tolerance.setBounds (row);
 }
 } // namespace cabmicir

@@ -7,7 +7,7 @@
 
 namespace cabmicir
 {
-/** Navigation through the positions found by the phase search. */
+/** Steps through the mic positions where the IRs are most in phase. */
 class PhasePanel final : public juce::Component
 {
 public:
@@ -16,20 +16,24 @@ public:
     explicit PhasePanel (juce::AudioProcessorValueTreeState& state);
 
     void setPoints (const Points& newPoints, int newCount);
+    /** Empty: the search applies. Otherwise the reason why it cannot run. */
+    void setUnavailable (const juce::String& reason);
+    void choose (int index);
+    int getCount() const noexcept { return reason.isEmpty() ? count : 0; }
+    int getChosen() const noexcept { return chosen; }
     void resized() override;
 
     std::function<void (const PhaseAlignmentAnalyzer::Point&)> onChoose;
 
 private:
-    void choose (int index);
     void refresh();
 
-    juce::SharedResourcePointer<EditorLookAndFeels> looks;
-    juce::TextButton previousButton, nextButton, listButton;
-    juce::Label caption;
+    juce::TextButton previousButton { "<" }, nextButton { ">" };
+    juce::Label position, caption;
     juce::Slider tolerance;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     Points points {};
-    int count = 0, selected = 0;
+    juce::String reason;
+    int count = 0, chosen = -1;
 };
 } // namespace cabmicir

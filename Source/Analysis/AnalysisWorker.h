@@ -19,11 +19,13 @@ public:
         std::array<IrPtr, RadialMixer::maximumIRs> impulses;
         double sampleRate = 48000.0;
         double toleranceDegrees = 35.0;
+        int selectedSlot = -1;
     };
 
     struct Result
     {
-        std::vector<float> magnitudeDb;
+        std::vector<float> magnitudeDb, selectedDb;   // the whole blend, one IR alone
+        int selectedSlot = -1;
         std::array<PhaseAlignmentAnalyzer::Point, PhaseAlignmentAnalyzer::maximumPoints> points {};
         std::size_t pointCount = 0;
     };
@@ -77,6 +79,22 @@ private:
                     spectra[i] = &job.impulses[i]->spectrum();
 
             result.magnitudeDb = blendMagnitudeDb (job.controls, spectra, job.sampleRate);
+
+            // The selected IR with its own volume and filters, without blend share or distance.
+            result.selectedSlot = -1;
+            result.selectedDb.clear();
+            if (job.selectedSlot >= 0 && spectra[static_cast<std::size_t> (job.selectedSlot)] != nullptr)
+            {
+                auto alone = job.controls;
+                alone.distanceControlsGain = alone.distanceControlsDelay = alone.alignOnsets = false;
+                for (std::size_t i = 0; i < alone.slots.size(); ++i)
+                {
+                    alone.slots[i].occupied = static_cast<int> (i) == job.selectedSlot;
+                    alone.slots[i].mute = alone.slots[i].solo = false;
+                }
+                result.selectedDb = blendMagnitudeDb (alone, spectra, job.sampleRate);
+                result.selectedSlot = job.selectedSlot;
+            }
 
             auto key = job;
             key.controls.micX = key.controls.micY = 0.0;
