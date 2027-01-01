@@ -88,22 +88,26 @@ void SlotCard::paint (juce::Graphics& g)
 {
     const auto area = getLocalBounds().toFloat().reduced (0.5f);
     const auto colour = theme::slotColour (slotIndex);
-    g.setColour (expanded ? theme::raised.darker (0.15f) : theme::panel);
-    g.fillRoundedRectangle (area, 8.0f);
-    g.setColour (expanded ? colour : theme::line);
-    g.drawRoundedRectangle (area, 8.0f, expanded ? 1.5f : 1.0f);
+    g.setColour (expanded ? theme::raised : theme::panel);
+    g.fillRoundedRectangle (area, 10.0f);
+    g.setColour (expanded ? colour.withAlpha (0.9f) : theme::line);
+    g.drawRoundedRectangle (area, 10.0f, expanded ? 1.6f : 1.0f);
+
+    // A narrow colour rail links each card to its marker in the spatial field.
+    g.setColour (missing ? theme::warning : colour.withAlpha (expanded ? 1.0f : 0.72f));
+    g.fillRoundedRectangle (2.0f, 7.0f, 3.0f, getHeight() - 14.0f, 1.5f);
 
     g.setColour (missing ? theme::warning : colour);
-    g.fillEllipse (8.0f, 8.0f, 20.0f, 20.0f);
+    g.fillEllipse (10.0f, 8.0f, 20.0f, 20.0f);
     g.setColour (theme::background);
     g.setFont (theme::font (12.0f, true));
-    g.drawText (juce::String (slotIndex + 1), 8, 8, 20, 20, juce::Justification::centred);
+    g.drawText (juce::String (slotIndex + 1), 10, 8, 20, 20, juce::Justification::centred);
 
     // Collapsed cards keep the volume slider on the title line.
     const auto right = expanded ? soloButton.getX() : sliders[volume].getX();
     g.setColour (missing ? theme::warning : theme::foreground);
     g.setFont (theme::font (13.0f, true));
-    g.drawText ((missing ? "Missing: " : "") + name, 34, 6, juce::jmax (0, right - 38), 24,
+    g.drawText ((missing ? "Missing: " : "") + name, 38, 6, juce::jmax (0, right - 42), 24,
                 juce::Justification::centredLeft, true);
 }
 

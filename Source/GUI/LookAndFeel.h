@@ -6,13 +6,13 @@ namespace cabmicir
 {
 namespace theme
 {
-inline const juce::Colour background { 0xff14181d };
-inline const juce::Colour panel { 0xff1e252d };
-inline const juce::Colour raised { 0xff28313b };
-inline const juce::Colour line { 0xff36424e };
-inline const juce::Colour foreground { 0xffe8edf2 };
-inline const juce::Colour muted { 0xff97a3af };
-inline const juce::Colour accent { 0xffe8ad5c };
+inline const juce::Colour background { 0xff10151b };
+inline const juce::Colour panel { 0xff19222c };
+inline const juce::Colour raised { 0xff25313d };
+inline const juce::Colour line { 0xff344453 };
+inline const juce::Colour foreground { 0xffedf3f6 };
+inline const juce::Colour muted { 0xff9aaab5 };
+inline const juce::Colour accent { 0xffc6ed72 };
 inline const juce::Colour warning { 0xffff7b72 };
 
 /** One colour per slot, shared by the list, the field and the graph. */
@@ -60,11 +60,11 @@ public:
         auto fill = colour.withMultipliedAlpha (button.isEnabled() ? 1.0f : 0.4f);
         if (over) fill = fill.brighter (down ? 0.2f : 0.1f);
         g.setColour (fill);
-        g.fillRoundedRectangle (area, 6.0f);
+        g.fillRoundedRectangle (area, 8.0f);
         if (! button.getToggleState())
         {
             g.setColour (theme::line);
-            g.drawRoundedRectangle (area, 6.0f, 1.0f);
+            g.drawRoundedRectangle (area, 8.0f, 1.0f);
         }
     }
 
