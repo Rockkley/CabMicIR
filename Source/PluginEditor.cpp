@@ -155,11 +155,11 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         addChildComponent (*card);
     }
 
-    const auto width = static_cast<int> (ui.getProperty ("width", 1280));
-    const auto height = static_cast<int> (ui.getProperty ("height", 800));
+    const auto width = static_cast<int> (ui.getProperty ("width", 1440));
+    const auto height = static_cast<int> (ui.getProperty ("height", 900));
     setResizable (true, true);
-    setResizeLimits (1100, 700, 2200, 1500);
-    setSize (juce::jlimit (1100, 2200, width), juce::jlimit (700, 1500, height));
+    setResizeLimits (1180, 760, 2400, 1600);
+    setSize (juce::jlimit (1180, 2400, width), juce::jlimit (760, 1600, height));
     if (scale != 100)
         setScaleFactor (static_cast<float> (scale) / 100.0f);
     showMaximumDelay (static_cast<bool> (ui.getProperty ("delayShown", false)));
@@ -442,89 +442,102 @@ void CabMicIRAudioProcessorEditor::distributeImpulsePoints (bool random)
 void CabMicIRAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (theme::background);
+
+    // A restrained top-to-bottom tonal shift gives the workspace depth without
+    // competing with the spatial field or frequency response.
+    g.setGradientFill (juce::ColourGradient (theme::panel.brighter (0.12f), 0.0f, 0.0f,
+                                             theme::background, 0.0f, 110.0f, false));
+    g.fillRect (getLocalBounds().removeFromTop (66));
+
     g.setColour (theme::panel);
-    g.fillRoundedRectangle (delayArea.toFloat(), 8.0f);
-    g.fillRoundedRectangle (phaseArea.toFloat(), 8.0f);
+    g.fillRoundedRectangle (delayArea.toFloat(), 10.0f);
+    g.fillRoundedRectangle (phaseArea.toFloat(), 10.0f);
 }
 
 void CabMicIRAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced (12);
+    auto area = getLocalBounds().reduced (18);
 
-    auto header = area.removeFromTop (34);
-    titleLabel.setBounds (header.removeFromLeft (190));
-    compareAButton.setBounds (header.removeFromLeft (34).reduced (0, 2));
-    header.removeFromLeft (4);
-    compareBButton.setBounds (header.removeFromLeft (34).reduced (0, 2));
-    header.removeFromLeft (10);
-    exportButton.setBounds (header.removeFromLeft (100).reduced (0, 2));
-    scaleBox.setBounds (header.removeFromRight (78).reduced (0, 3));
-    header.removeFromRight (16);
-    outputSlider.setBounds (header.removeFromRight (200));
+    // Header: product identity at left, global output controls at right.
+    auto header = area.removeFromTop (48);
+    titleLabel.setBounds (header.removeFromLeft (208));
+    compareAButton.setBounds (header.removeFromLeft (36).reduced (0, 5));
+    header.removeFromLeft (5);
+    compareBButton.setBounds (header.removeFromLeft (36).reduced (0, 5));
+    header.removeFromLeft (12);
+    exportButton.setBounds (header.removeFromLeft (112).reduced (0, 5));
+    scaleBox.setBounds (header.removeFromRight (82).reduced (0, 7));
+    header.removeFromRight (14);
+    outputSlider.setBounds (header.removeFromRight (214).reduced (0, 2));
     outputLabel.setBounds (header.removeFromRight (52));
-    header.removeFromRight (10);
-    wetSlider.setBounds (header.removeFromRight (190));
-    wetLabel.setBounds (header.removeFromRight (32));
-    area.removeFromTop (10);
+    header.removeFromRight (12);
+    wetSlider.setBounds (header.removeFromRight (204).reduced (0, 2));
+    wetLabel.setBounds (header.removeFromRight (34));
+    area.removeFromTop (12);
 
-    auto footer = area.removeFromBottom (78);
-    area.removeFromBottom (10);
+    // A stable footer keeps alignment tools grouped and easy to scan.
+    auto footer = area.removeFromBottom (94);
+    area.removeFromBottom (12);
     delayArea = footer.removeFromLeft (delayMoreButton.getToggleState()
-                                           ? juce::roundToInt (footer.getWidth() * 0.45f) : 200);
-    footer.removeFromLeft (10);
+                                           ? juce::roundToInt (footer.getWidth() * 0.43f) : 230);
+    footer.removeFromLeft (12);
     phaseArea = footer;
-    auto delayContent = delayArea.reduced (12, 8);
-    delayHeading.setBounds (delayContent.removeFromTop (20));
-    delayContent.removeFromTop (8);
-    auto delayRow = delayContent.removeFromTop (30);
-    alignButton.setBounds (delayRow.removeFromLeft (126).reduced (0, 2));
-    delayRow.removeFromLeft (6);
-    delayMoreButton.setBounds (delayRow.removeFromLeft (34).reduced (0, 2));
+    auto delayContent = delayArea.reduced (14, 10);
+    delayHeading.setBounds (delayContent.removeFromTop (22));
+    delayContent.removeFromTop (7);
+    auto delayRow = delayContent.removeFromTop (34);
+    alignButton.setBounds (delayRow.removeFromLeft (138).reduced (0, 2));
+    delayRow.removeFromLeft (7);
+    delayMoreButton.setBounds (delayRow.removeFromLeft (38).reduced (0, 2));
     delayRow.removeFromLeft (10);
-    maximumDelayLabel.setBounds (delayRow.removeFromLeft (70));
+    maximumDelayLabel.setBounds (delayRow.removeFromLeft (72));
     maximumDelaySlider.setBounds (delayRow);
-    auto phaseContent = phaseArea.reduced (12, 8);
-    phaseHeading.setBounds (phaseContent.removeFromTop (20));
-    phaseContent.removeFromTop (8);
-    phasePanel.setBounds (phaseContent.removeFromTop (30));
+    auto phaseContent = phaseArea.reduced (14, 10);
+    phaseHeading.setBounds (phaseContent.removeFromTop (22));
+    phaseContent.removeFromTop (7);
+    phasePanel.setBounds (phaseContent.removeFromTop (34));
 
-    auto side = area.removeFromRight (juce::jlimit (380, 460, area.getWidth() * 3 / 10));
-    area.removeFromRight (12);
+    // The right rail is deliberately fixed in proportion, while the spatial
+    // field receives the remaining width and remains the dominant focal area.
+    auto side = area.removeFromRight (juce::jlimit (390, 470, area.getWidth() * 32 / 100));
+    area.removeFromRight (14);
 
-    auto toolbar = area.removeFromTop (28);
+    auto toolbar = area.removeFromTop (34);
     for (auto* view : { &namesButton, &levelsButton, &graphButton })
     {
-        view->setBounds (toolbar.removeFromLeft (70).reduced (0, 2));
-        toolbar.removeFromLeft (4);
+        view->setBounds (toolbar.removeFromLeft (76).reduced (0, 3));
+        toolbar.removeFromLeft (5);
     }
     statusLabel.setBounds (toolbar);
+    area.removeFromTop (8);
+
     if (responseGraph.isVisible())
     {
-        responseGraph.setBounds (area.removeFromBottom (juce::jlimit (140, 300, area.getHeight() * 28 / 100)));
-        area.removeFromBottom (6);
+        responseGraph.setBounds (area.removeFromBottom (juce::jlimit (176, 238, area.getHeight() * 25 / 100)));
+        area.removeFromBottom (10);
     }
     cabinetView.setBounds (area);
 
-    auto heading = side.removeFromTop (28);
-    evenlySpaceButton.setBounds (heading.removeFromRight (96).reduced (0, 2));
-    heading.removeFromRight (4);
-    randomizeButton.setBounds (heading.removeFromRight (64).reduced (0, 2));
+    auto heading = side.removeFromTop (34);
+    evenlySpaceButton.setBounds (heading.removeFromRight (104).reduced (0, 3));
+    heading.removeFromRight (5);
+    randomizeButton.setBounds (heading.removeFromRight (70).reduced (0, 3));
     slotHeading.setBounds (heading);
-    side.removeFromTop (4);
-    auto distance = side.removeFromTop (30);
-    distanceGainButton.setBounds (distance.removeFromLeft (distance.getWidth() / 2 - 3));
-    distance.removeFromLeft (6);
-    distanceDelayButton.setBounds (distance);
-    side.removeFromTop (6);
+    side.removeFromTop (7);
+
+    auto distance = side.removeFromTop (34);
+    distanceGainButton.setBounds (distance.removeFromLeft (distance.getWidth() / 2 - 4).reduced (0, 2));
+    distance.removeFromLeft (8);
+    distanceDelayButton.setBounds (distance.reduced (0, 2));
+    side.removeFromTop (8);
 
     for (auto& card : cards)
         if (card != nullptr && card->isVisible())
         {
             card->setBounds (side.removeFromTop (card->isExpanded() ? SlotCard::expandedHeight
                                                                     : SlotCard::collapsedHeight));
-            side.removeFromTop (3);
+            side.removeFromTop (5);
         }
-    // Follows the last card, so it is where the next IR will appear.
-    addIRButton.setBounds (side.removeFromTop (34));
+    addIRButton.setBounds (side.removeFromTop (38).reduced (0, 1));
     saveUiState();
 }
