@@ -85,11 +85,12 @@ void PhasePanel::refresh()
 
 void PhasePanel::resized()
 {
-    auto row = getLocalBounds();
-    previousButton.setBounds (row.removeFromLeft (30));
-    position.setBounds (row.removeFromLeft (190));
-    nextButton.setBounds (row.removeFromLeft (30));
-    row.removeFromLeft (12);
+    auto area = getLocalBounds();
+    auto navigation = area.removeFromTop (area.getHeight() / 2).reduced (0, 1);
+    previousButton.setBounds (navigation.removeFromLeft (30));
+    nextButton.setBounds (navigation.removeFromRight (30));
+    position.setBounds (navigation);
+    auto row = area.reduced (0, 1);
     caption.setBounds (row.removeFromLeft (66));
     tolerance.setBounds (row);
 }

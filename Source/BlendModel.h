@@ -20,6 +20,7 @@ struct BlendControls
 {
     double micX = 0.0, micY = 0.0;          // -1..1
     bool distanceControlsGain = true, distanceControlsDelay = true, alignOnsets = false;
+    bool panFollowsPosition = false;
     double maximumDelayMs = 12.0;
     std::array<SlotControls, RadialMixer::maximumIRs> slots {};
     bool operator== (const BlendControls&) const = default;
@@ -33,6 +34,13 @@ struct SlotMix
 };
 
 using BlendMix = std::array<SlotMix, RadialMixer::maximumIRs>;
+
+/** The pan of an IR placed at this angle: left rim -1, right rim +1, top and bottom centre. */
+inline float panForAngle (double angleDegrees) noexcept
+{
+    const auto pan = static_cast<float> (std::cos (angleDegrees * 3.14159265358979323846 / 180.0));
+    return std::fabs (pan) < 1.0e-6f ? 0.0f : pan;
+}
 
 static constexpr double maximumAlignmentDelayMs = 20.0;
 static constexpr double maximumDistanceDelayMs = 24.0;
@@ -71,7 +79,8 @@ inline BlendMix computeBlend (const BlendControls& controls) noexcept
             alignmentMs = std::fmin (maximumAlignmentDelayMs, (latestOnset - slot.onsetSeconds) * 1000.0);
 
         mix[i] = { weights[i], results[i].gain, std::pow (10.0f, slot.volumeDb / 20.0f),
-                   slot.invertPhase ? -1.0f : 1.0f, slot.pan, slot.lowPassHz, slot.highPassHz,
+                   slot.invertPhase ? -1.0f : 1.0f,
+                   controls.panFollowsPosition ? panForAngle (slot.angleDegrees) : slot.pan, slot.lowPassHz, slot.highPassHz,
                    results[i].delayMs + alignmentMs };
     }
     return mix;

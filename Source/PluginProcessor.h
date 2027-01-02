@@ -144,6 +144,7 @@ private:
     std::atomic<float>* distanceDelayParameter = nullptr;
     std::atomic<float>* maximumDelayParameter = nullptr;
     std::atomic<float>* alignOnsetsParameter = nullptr;
+    std::atomic<float>* positionPanParameter = nullptr;
 
     cabmicir::FractionalDelay micDelay;
     juce::AudioBuffer<float> wetBuffer;

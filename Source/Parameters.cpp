@@ -31,8 +31,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     addFloat (layout, "outputGainDb", "Output Gain", { -24.0f, 12.0f, 0.01f }, 0.0f);
     addBool (layout, "distanceGainEnabled", "Distance Controls IR Gain", true);
     addBool (layout, "distanceDelayEnabled", "Distance Controls IR Delay", true);
-    addFloat (layout, "maxDelayMs", "Maximum Distance Delay", { 0.0f, 24.0f, 0.1f }, 12.0f, 2);
+    addFloat (layout, "maxDelayMs", "Maximum Distance Delay", { 0.0f, 24.0f, 0.1f }, 24.0f, 2);
     addBool (layout, "alignOnsets", "Align IR Onsets", false, 2);
+    addBool (layout, "panFollowsPosition", "Pan Follows IR Position", false, 3);
     addFloat (layout, "phaseToleranceDegrees", "Phase Alignment Tolerance", { 0.0f, 90.0f, 1.0f }, 35.0f);
 
     for (int slot = 0; slot < 8; ++slot)

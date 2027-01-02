@@ -84,6 +84,14 @@ void CabinetView::paint (juce::Graphics& g)
     g.setColour (theme::accent.withAlpha (0.6f));
     g.drawEllipse (circle.withSizeKeepingCentre (14.0f, 14.0f), 1.0f);
 
+    if (stereoSides)
+    {
+        g.setColour (theme::accent.withAlpha (0.8f));
+        g.setFont (theme::font (15.0f, true));
+        g.drawText ("L", juce::Rectangle<float> (20.0f, 20.0f).withCentre (centre.translated (-radius * 0.8f, -12.0f)), juce::Justification::centred);
+        g.drawText ("R", juce::Rectangle<float> (20.0f, 20.0f).withCentre (centre.translated (radius * 0.8f, -12.0f)), juce::Justification::centred);
+    }
+
     if (levelsOpacity > 0.005f)
         for (int i = 0; i < 8; ++i)
             if (slots[static_cast<std::size_t> (i)].loaded)
@@ -105,6 +113,7 @@ void CabinetView::paint (juce::Graphics& g)
 
     paintMic (g);
 
+    const auto labels = placeLabels();
     for (int i = 0; i < 8; ++i)
     {
         const auto& slot = slots[static_cast<std::size_t> (i)];
@@ -124,7 +133,7 @@ void CabinetView::paint (juce::Graphics& g)
         g.setFont (theme::font (13.0f, true));
         g.drawText (juce::String (i + 1), marker, juce::Justification::centred);
 
-        paintLabel (g, i);
+        paintLabel (g, i, labels[static_cast<std::size_t> (i)]);
     }
 
     g.setColour (theme::muted);
@@ -150,28 +159,70 @@ void CabinetView::paint (juce::Graphics& g)
     }
 }
 
-void CabinetView::paintLabel (juce::Graphics& g, int index) const
+juce::String CabinetView::infoText (int index) const
 {
     const auto& slot = slots[static_cast<std::size_t> (index)];
-    const auto point = slotPoint (index);
-    const auto outward = (point - fieldCentre()) / fieldRadius();
-
-    const auto name = slot.name.upToLastOccurrenceOf (".", false, true);
     juce::String info = slot.mute ? "muted" : juce::String (juce::roundToInt (slot.share * 100.0f)) + "%";
     if (slot.solo) info = "solo " + info;
     if (slot.showDelay) info += "   " + juce::String (slot.delayMs, 1) + " ms";
     if (slot.inverted) info += juce::String::fromUTF8 ("   ø");
+    return info;
+}
 
-    const auto width = juce::jlimit (96.0f, 170.0f,
-        std::max (juce::GlyphArrangement::getStringWidth (theme::font (12.0f, true), name) + 18.0f,
-                  juce::GlyphArrangement::getStringWidth (theme::font (11.5f, true), info) + 8.0f));
-    const auto halfExtent = std::abs (outward.x) * width * 0.5f + std::abs (outward.y) * 17.0f;
-    // Top and bottom markers have no room above or below them, so their label goes beside.
-    const auto offset = std::abs (outward.y) > 0.85f
-        ? juce::Point<float> ((outward.x < -0.05f ? -1.0f : 1.0f) * (width * 0.5f + markerRadius + 10.0f), 0.0f)
-        : outward * (halfExtent + markerRadius + 4.0f);
-    auto block = juce::Rectangle<float> (width, 34.0f).withCentre (point + offset);
-    block = block.constrainedWithin (getLocalBounds().toFloat().withTrimmedBottom (20.0f));
+std::array<juce::Rectangle<float>, 8> CabinetView::placeLabels() const
+{
+    std::array<juce::Rectangle<float>, 8> result {};
+    std::vector<juce::Rectangle<float>> taken;
+    for (int i = 0; i < 8; ++i)
+        if (slots[static_cast<std::size_t> (i)].loaded)
+            taken.push_back (juce::Rectangle<float> (markerRadius * 2.0f, markerRadius * 2.0f).withCentre (slotPoint (i)));
+
+    const auto limits = getLocalBounds().toFloat().withTrimmedBottom (20.0f);
+    for (int i = 0; i < 8; ++i)
+    {
+        const auto& slot = slots[static_cast<std::size_t> (i)];
+        if (! slot.loaded) continue;
+        const auto point = slotPoint (i);
+        const auto outward = (point - fieldCentre()) / fieldRadius();
+        const auto name = slot.name.upToLastOccurrenceOf (".", false, true);
+        const auto width = juce::jlimit (96.0f, 170.0f,
+            std::max (juce::GlyphArrangement::getStringWidth (theme::font (12.0f, true), name) + 18.0f,
+                      juce::GlyphArrangement::getStringWidth (theme::font (11.5f, true), infoText (i)) + 8.0f));
+
+        const auto side = outward.x < -0.05f ? -1.0f : 1.0f;
+        const auto radial = outward * (std::abs (outward.x) * width * 0.5f + std::abs (outward.y) * 17.0f + markerRadius + 4.0f);
+        const auto beside = width * 0.5f + markerRadius + 10.0f;
+        // Preferred first. Top and bottom markers have no room above or below them.
+        std::array<juce::Point<float>, 7> offsets {
+            radial, juce::Point<float> { side * beside, 0.0f }, { side * beside, 34.0f }, { side * beside, -34.0f },
+            { -side * beside, 0.0f }, radial + juce::Point<float> { 0.0f, 36.0f }, radial - juce::Point<float> { 0.0f, 36.0f } };
+        if (std::abs (outward.y) > 0.85f)
+            std::swap (offsets[0], offsets[1]);
+
+        auto best = juce::Rectangle<float>();
+        auto bestOverlap = -1.0f;
+        for (const auto& offset : offsets)
+        {
+            const auto candidate = juce::Rectangle<float> (width, 34.0f).withCentre (point + offset).constrainedWithin (limits);
+            auto overlap = 0.0f;
+            for (const auto& other : taken)
+            {
+                const auto shared = candidate.getIntersection (other);
+                overlap += shared.getWidth() * shared.getHeight();
+            }
+            if (bestOverlap < 0.0f || overlap < bestOverlap) { best = candidate; bestOverlap = overlap; }
+            if (overlap <= 0.0f) break;
+        }
+        result[static_cast<std::size_t> (i)] = best;
+        taken.push_back (best);
+    }
+    return result;
+}
+
+void CabinetView::paintLabel (juce::Graphics& g, int index, juce::Rectangle<float> block) const
+{
+    const auto name = slots[static_cast<std::size_t> (index)].name.upToLastOccurrenceOf (".", false, true);
+    const auto info = infoText (index);
 
     const auto nameBox = block.removeFromTop (20.0f);
     if (namesOpacity > 0.005f)
@@ -403,6 +454,13 @@ void CabinetView::setSelectedSlot (int slot)
 {
     if (selected == slot) return;
     selected = slot;
+    repaint();
+}
+
+void CabinetView::setStereoSides (bool shown)
+{
+    if (stereoSides == shown) return;
+    stereoSides = shown;
     repaint();
 }
 

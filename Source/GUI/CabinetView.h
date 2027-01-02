@@ -28,6 +28,8 @@ public:
 
     void setSlot (int index, const Slot& value);
     void setSelectedSlot (int slot);
+    /** Marks the left and right sides while IR positions set the pan. */
+    void setStereoSides (bool shown);
     void setPhasePoints (std::vector<PhasePoint> points, int chosen);
     void setNamesVisible (bool visible, bool animate = true);
     void setLevelsVisible (bool visible, bool animate = true);
@@ -56,7 +58,10 @@ private:
     void toggleParameter (const juce::String& id);
     void moveMic (juce::Point<float>);
     void paintWave (juce::Graphics&, int slot) const;
-    void paintLabel (juce::Graphics&, int slot) const;
+    juce::String infoText (int slot) const;
+    /** One rectangle per loaded slot, chosen so that labels do not cover each other. */
+    std::array<juce::Rectangle<float>, 8> placeLabels() const;
+    void paintLabel (juce::Graphics&, int slot, juce::Rectangle<float> block) const;
     void paintMic (juce::Graphics&) const;
     void paintBubble (juce::Graphics&, juce::Point<float> anchor, const juce::String& title,
                       const juce::String& detail, juce::Colour) const;
@@ -69,7 +74,7 @@ private:
     float animation = 0.0f;
     int selected = -1, hoveredSlot = -1, hoveredPoint = -1, chosenPoint = -1;
     int draggingSlot = -1;
-    bool draggingMic = false;
+    bool draggingMic = false, stereoSides = false;
     juce::Point<float> dragOffset;
 };
 } // namespace cabmicir

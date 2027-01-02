@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <iostream>
+#include <tuple>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -260,7 +261,7 @@ void startsWithoutGlide()
     p->setSlotImpulse (0, delta (0, 1.0f), "delta");
     p->prepareToPlay (48000.0, 512);
     const auto output = impulseResponse (*p);
-    const auto expected = 0.91 / 1.91 * 12.0 * 48.0;   // centre of the field to the rim
+    const auto expected = 0.91 / 1.91 * 24.0 * 48.0;   // centre of the field to the rim
     check (std::abs (static_cast<double> (peakIndex (output)) - expected) <= 1.0 && std::abs (output[peakIndex (output)]) > 0.6f,
            "distance delay is exact from the first sample, peak at " + juce::String (peakIndex (output)));
 }
@@ -534,6 +535,41 @@ void keepsWindowSettingsOutsideComparison()
            "window settings are saved with the project");
 }
 
+void pansByPosition()
+{
+    auto p = makeProcessor();
+    makeNeutral (*p);
+    check (std::abs (get (*p, "maxDelayMs") - 24.0f) < 0.01f, "maximum delay starts at the top of its range");
+    p->setSlotImpulse (0, delta (0, 1.0f), "one");
+    set (*p, "irSlot1Pan", 0.5f);
+    p->setSlotAngle (0, 180.0f);
+    set (*p, "panFollowsPosition", 1.0f);
+    p->prepareToPlay (48000.0, 512);
+    const auto sides = [&]
+    {
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> block (2, 512);
+        for (int i = 0; i < 60; ++i)
+        {
+            for (int ch = 0; ch < 2; ++ch) juce::FloatVectorOperations::fill (block.getWritePointer (ch), 0.4f, 512);
+            p->processBlock (block, midi);
+        }
+        return std::pair { block.getSample (0, 511), block.getSample (1, 511) };
+    };
+    auto [left, right] = sides();
+    check (std::abs (left - 0.4f) < 1.0e-4f && std::abs (right) < 1.0e-4f, "an IR on the left rim plays left");
+    p->setSlotAngle (0, 0.0f);
+    std::tie (left, right) = sides();
+    check (std::abs (left) < 1.0e-4f && std::abs (right - 0.4f) < 1.0e-4f, "moved to the right rim it plays right");
+    p->setSlotAngle (0, 270.0f);
+    std::tie (left, right) = sides();
+    check (std::abs (left - 0.4f) < 1.0e-4f && std::abs (right - 0.4f) < 1.0e-4f, "at the top it is centred");
+    set (*p, "panFollowsPosition", 0.0f);
+    std::tie (left, right) = sides();
+    check (left < 0.35f && std::abs (right - 0.4f) < 1.0e-4f && std::abs (get (*p, "irSlot1Pan") - 0.5f) < 1.0e-3f,
+           "switching the mode off brings back the manual pan");
+}
+
 void resetClearsTails()
 {
     auto p = makeProcessor();
@@ -572,6 +608,7 @@ int main()
     alignsOnsets();
     keepsPhaseInversionAndSlotsIndependent();
     resetClearsTails();
+    pansByPosition();
     keepsWindowSettingsOutsideComparison();
 
     if (failures == 0) std::cout << "All CabMicIR processor tests passed." << std::endl;

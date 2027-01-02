@@ -32,7 +32,7 @@ private:
     void refreshBlend (bool force);
     void moveMicTo (const cabmicir::PhaseAlignmentAnalyzer::Point& point);
     void showPhasePoints();
-    void showMaximumDelay (bool shouldShow);
+    void layoutCards();
     void saveUiState();
     int findFreeSlot() const;
     void showStatus (const juce::String& message);
@@ -46,18 +46,21 @@ private:
 
     juce::Label titleLabel, statusLabel, slotHeading, wetLabel, outputLabel, maximumDelayLabel,
                 delayHeading, phaseHeading;
-    juce::TextButton addIRButton { "+  Add IR" }, randomizeButton { "Shuffle" }, evenlySpaceButton { "Space evenly" };
+    std::array<juce::Label, cabmicir::SlotCard::knobCount> columnHeadings;
+    juce::Viewport cardViewport;
+    juce::Component cardList;
+    juce::TextButton addIRButton { "+  Add IR" }, randomizeButton { "Shuffle" }, evenlySpaceButton { "Spread" };
     juce::TextButton distanceGainButton { "Distance sets level" }, distanceDelayButton { "Distance sets delay" };
     juce::TextButton namesButton { "Names" }, levelsButton { "Levels" }, graphButton { "Graph" };
     juce::TextButton compareAButton { "A" }, compareBButton { "B" }, exportButton { "Export WAV" };
-    juce::TextButton alignButton { "Align IR onsets" }, delayMoreButton;
+    juce::TextButton alignButton { "Align IR onsets" }, positionPanButton { "Position sets pan" };
     juce::ComboBox scaleBox;
     juce::Slider wetSlider, outputSlider, maximumDelaySlider;
     std::array<std::unique_ptr<cabmicir::SlotCard>, slotCount> cards;
     juce::Rectangle<int> delayArea, phaseArea;
 
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 3> sliderAttachments;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 3> buttonAttachments;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> buttonAttachments;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     std::array<CabMicIRAudioProcessor::SlotInfo, slotCount> slots {};

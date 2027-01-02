@@ -35,6 +35,7 @@ void CabMicIRAudioProcessor::cacheParameterPointers()
     distanceDelayParameter = raw ("distanceDelayEnabled");
     maximumDelayParameter = raw ("maxDelayMs");
     alignOnsetsParameter = raw ("alignOnsets");
+    positionPanParameter = raw ("panFollowsPosition");
 
     for (int slot = 0; slot < slotCount; ++slot)
     {
@@ -61,6 +62,7 @@ cabmicir::BlendControls CabMicIRAudioProcessor::readControls() const noexcept
     controls.distanceControlsGain = isOn (distanceGainParameter);
     controls.distanceControlsDelay = isOn (distanceDelayParameter);
     controls.alignOnsets = isOn (alignOnsetsParameter);
+    controls.panFollowsPosition = isOn (positionPanParameter);
     controls.maximumDelayMs = static_cast<double> (read (maximumDelayParameter));
 
     for (std::size_t i = 0; i < controls.slots.size(); ++i)
@@ -398,6 +400,7 @@ void CabMicIRAudioProcessor::applyStateLocked (const juce::ValueTree& saved, boo
     };
     const auto hadMaximumDelay = hasParameter ("maxDelayMs");
     const auto hadAlignment = hasParameter ("alignOnsets");
+    const auto hadPositionPan = hasParameter ("panFollowsPosition");
 
     parameters.replaceState (parameterState);
 
@@ -409,6 +412,7 @@ void CabMicIRAudioProcessor::applyStateLocked (const juce::ValueTree& saved, boo
     // Sessions saved before these existed must sound as they did.
     if (! hadMaximumDelay) setValue ("maxDelayMs", 12.0f);
     if (! hadAlignment) setValue ("alignOnsets", 0.0f);
+    if (! hadPositionPan) setValue ("panFollowsPosition", 0.0f);
     if (keepBypass) setValue ("bypass", bypass);
 
     for (int slot = 0; slot < slotCount; ++slot)

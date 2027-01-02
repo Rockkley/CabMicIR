@@ -26,9 +26,15 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     label (wetLabel, "Mix", 12.0f, false, theme::muted);
     label (outputLabel, "Output", 12.0f, false, theme::muted);
     label (maximumDelayLabel, "Max delay", 12.0f, false, theme::muted);
-    label (delayHeading, "Delay and alignment", 12.0f, true, theme::foreground);
+    label (delayHeading, "Distance and position", 12.0f, true, theme::foreground);
     label (phaseHeading, "Find in-phase mic positions", 12.0f, true, theme::foreground);
     statusLabel.setJustificationType (juce::Justification::centredRight);
+    const std::array<const char*, SlotCard::knobCount> headings { "Volume", "Pan", "Low cut", "High cut" };
+    for (std::size_t i = 0; i < columnHeadings.size(); ++i)
+    {
+        label (columnHeadings[i], headings[i], 11.0f, true, theme::muted);
+        columnHeadings[i].setJustificationType (juce::Justification::centred);
+    }
 
     const auto button = [this] (juce::TextButton& b, const juce::String& tip)
     {
@@ -56,15 +62,18 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     };
     button (randomizeButton, "Place the IRs randomly around the rim");
     button (evenlySpaceButton, "Space the IRs evenly around the rim");
+    randomizeButton.setComponentID ("randomize");
+    evenlySpaceButton.setComponentID ("evenly");
     randomizeButton.onClick = [this] { distributeImpulsePoints (true); };
     evenlySpaceButton.onClick = [this] { distributeImpulsePoints (false); };
 
     button (distanceGainButton, "The farther an IR is from the mic, the quieter it gets");
     button (distanceDelayButton, "The farther an IR is from the mic, the later it arrives");
     button (alignButton, "Delay earlier IRs so that all onsets coincide (files are not modified)");
-    const std::array<std::pair<juce::TextButton*, const char*>, 3> toggles {{
+    button (positionPanButton, "IRs on the left of the field play left, on the right play right (stereo output)");
+    const std::array<std::pair<juce::TextButton*, const char*>, 4> toggles {{
         { &distanceGainButton, "distanceGainEnabled" }, { &distanceDelayButton, "distanceDelayEnabled" },
-        { &alignButton, "alignOnsets" } }};
+        { &alignButton, "alignOnsets" }, { &positionPanButton, "panFollowsPosition" } }};
     for (std::size_t i = 0; i < toggles.size(); ++i)
     {
         toggles[i].first->setClickingTogglesState (true);
@@ -81,10 +90,9 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     for (const auto& [view, key] : views)
     {
         view->setClickingTogglesState (true);
+        view->setComponentID (key);
         // View switches are secondary: quieter than the toggles that change the sound.
-        view->setColour (juce::TextButton::buttonOnColourId, theme::line);
-        view->setColour (juce::TextButton::textColourOnId, theme::foreground);
-        view->setColour (juce::TextButton::textColourOffId, theme::muted);
+        view->setColour (juce::TextButton::buttonOnColourId, theme::raised);
         view->setToggleState (static_cast<bool> (ui.getProperty (key, true)), juce::dontSendNotification);
     }
     cabinetView.setNamesVisible (namesButton.getToggleState(), false);
@@ -98,12 +106,6 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         resized();
         saveUiState();
     };
-
-    delayMoreButton.setClickingTogglesState (true);
-    delayMoreButton.setColour (juce::TextButton::buttonOnColourId, theme::line);
-    delayMoreButton.setColour (juce::TextButton::textColourOnId, theme::foreground);
-    button (delayMoreButton, "Show or hide the maximum distance delay");
-    delayMoreButton.onClick = [this] { showMaximumDelay (delayMoreButton.getToggleState()); };
 
     button (compareAButton, "Comparison setup A");
     button (compareBButton, "Comparison setup B (starts as a copy of A)");
@@ -130,8 +132,18 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     for (std::size_t i = 0; i < sliders.size(); ++i)
     {
         auto& slider = *sliders[i];
-        slider.setSliderStyle (juce::Slider::LinearHorizontal);
-        slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 58, 22);
+        if (i < 2)
+        {
+            // Mix and Output are knobs with the value underneath; the delay stays a slider.
+            slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+            slider.setRotaryParameters (juce::MathConstants<float>::pi * 1.25f, juce::MathConstants<float>::pi * 2.75f, true);
+            slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 60, 14);
+        }
+        else
+        {
+            slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 58, 22);
+        }
         addAndMakeVisible (slider);
         sliderAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
             state, ids[i], slider);
@@ -141,7 +153,7 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
     maximumDelaySlider.textFromValueFunction = [] (double v) { return juce::String (v, 1) + " ms"; };
     wetSlider.setDoubleClickReturnValue (true, 100.0);
     outputSlider.setDoubleClickReturnValue (true, 0.0);
-    maximumDelaySlider.setDoubleClickReturnValue (true, 12.0);
+    maximumDelaySlider.setDoubleClickReturnValue (true, 24.0);
     for (auto* slider : sliders)
         slider->updateText();
 
@@ -152,17 +164,21 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
         card->onSelect = [this, slot] { selectSlot (slot); };
         card->onReplace = [this, slot] { chooseIRForSlot (slot); };
         card->onRemove = [this, slot] { removeSlot (slot); };
-        addChildComponent (*card);
+        cardList.addChildComponent (*card);
     }
+    cardList.addAndMakeVisible (addIRButton);
+    cardViewport.setViewedComponent (&cardList, false);
+    cardViewport.setScrollBarsShown (true, false);
+    cardViewport.setScrollBarThickness (8);
+    addAndMakeVisible (cardViewport);
 
     const auto width = static_cast<int> (ui.getProperty ("width", 1280));
-    const auto height = static_cast<int> (ui.getProperty ("height", 800));
+    const auto height = static_cast<int> (ui.getProperty ("height", 840));
     setResizable (true, true);
     setResizeLimits (1100, 700, 2200, 1500);
     setSize (juce::jlimit (1100, 2200, width), juce::jlimit (700, 1500, height));
     if (scale != 100)
         setScaleFactor (static_cast<float> (scale) / 100.0f);
-    showMaximumDelay (static_cast<bool> (ui.getProperty ("delayShown", false)));
     sendLookAndFeelChange();   // slider number boxes made before being added pick up the look
     restoringUi = false;
     refreshSlots();
@@ -172,16 +188,6 @@ CabMicIRAudioProcessorEditor::CabMicIRAudioProcessorEditor (CabMicIRAudioProcess
 CabMicIRAudioProcessorEditor::~CabMicIRAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
-}
-
-void CabMicIRAudioProcessorEditor::showMaximumDelay (bool shouldShow)
-{
-    delayMoreButton.setToggleState (shouldShow, juce::dontSendNotification);
-    delayMoreButton.setButtonText (shouldShow ? "<<" : ">>");
-    maximumDelayLabel.setVisible (shouldShow);
-    maximumDelaySlider.setVisible (shouldShow);
-    resized();
-    repaint();
 }
 
 void CabMicIRAudioProcessorEditor::saveUiState()
@@ -194,7 +200,6 @@ void CabMicIRAudioProcessorEditor::saveUiState()
     ui.setProperty ("names", namesButton.getToggleState(), nullptr);
     ui.setProperty ("levels", levelsButton.getToggleState(), nullptr);
     ui.setProperty ("graph", graphButton.getToggleState(), nullptr);
-    ui.setProperty ("delayShown", delayMoreButton.getToggleState(), nullptr);
     audioProcessor.setUiState (ui);
 }
 
@@ -254,9 +259,8 @@ void CabMicIRAudioProcessorEditor::selectSlot (int slot)
     if (slot == selectedSlot) return;
     selectedSlot = slot;
     for (int i = 0; i < slotCount; ++i)
-        cards[static_cast<std::size_t> (i)]->setExpanded (i == slot);
+        cards[static_cast<std::size_t> (i)]->setSelected (i == slot);
     cabinetView.setSelectedSlot (slot);
-    resized();
     refreshBlend (true);
 }
 
@@ -285,7 +289,7 @@ void CabMicIRAudioProcessorEditor::refreshSlots()
                 selectedSlot = slot;
     }
     for (int i = 0; i < slotCount; ++i)
-        cards[static_cast<std::size_t> (i)]->setExpanded (i == selectedSlot);
+        cards[static_cast<std::size_t> (i)]->setSelected (i == selectedSlot);
     cabinetView.setSelectedSlot (selectedSlot);
 
     slotHeading.setText ("Impulse responses  " + juce::String (used) + " / " + juce::String (slotCount),
@@ -293,7 +297,7 @@ void CabMicIRAudioProcessorEditor::refreshSlots()
     addIRButton.setEnabled (findFreeSlot() >= 0);
     compareAButton.setToggleState (audioProcessor.getActiveComparisonSlot() == 0, juce::dontSendNotification);
     compareBButton.setToggleState (audioProcessor.getActiveComparisonSlot() == 1, juce::dontSendNotification);
-    resized();
+    layoutCards();
     refreshBlend (true);
 }
 
@@ -326,6 +330,18 @@ void CabMicIRAudioProcessorEditor::refreshBlend (bool force)
     settings.distanceControlsGain = controls.distanceControlsGain;
     settings.distanceControlsDelay = controls.distanceControlsDelay;
     settings.maximumDelayMs = controls.maximumDelayMs;
+
+    // With no delay range the delay switch cannot do anything, so it is disabled.
+    const auto delayRange = controls.maximumDelayMs > 0.0;
+    const auto distanceDelays = controls.distanceControlsDelay && delayRange;
+    distanceDelayButton.setEnabled (delayRange);
+    distanceDelayButton.setTooltip (delayRange ? "The farther an IR is from the mic, the later it arrives"
+                                               : "Raise Max delay above 0 ms to use this");
+    cabinetView.setStereoSides (controls.panFollowsPosition);
+    for (int i = 0; i < slotCount; ++i)
+        cards[static_cast<std::size_t> (i)]->setAutomaticPan (
+            controls.panFollowsPosition, panForAngle (controls.slots[static_cast<std::size_t> (i)].angleDegrees));
+
     const auto influence = RadialMixer::influenceWeights (
         radial, RadialMixer::calculate ({ controls.micX, controls.micY }, radial, settings));
 
@@ -337,14 +353,14 @@ void CabMicIRAudioProcessorEditor::refreshBlend (bool force)
         audible += slot.occupied && mix[index].weight > 0.0f ? 1 : 0;
         cabinetView.setSlot (i, { juce::File (slots[index].path).getFileName(), slot.occupied, slot.solo, slot.mute,
                                   slot.invertPhase,
-                                  controls.distanceControlsDelay || controls.alignOnsets,
+                                  distanceDelays || controls.alignOnsets,
                                   static_cast<float> (slot.angleDegrees), influence[index],
                                   juce::Decibels::gainToDecibels (mix[index].gain),
                                   static_cast<float> (mix[index].delayMs) });
     }
     cabinetView.repaint();   // the microphone may have moved
 
-    phasePanel.setUnavailable (! controls.distanceControlsDelay ? "Needs \"Distance sets delay\""
+    phasePanel.setUnavailable (! distanceDelays ? "Needs distance delay"
                                : audible < 2 ? "Needs two audible IRs" : "");
     showPhasePoints();
 
@@ -447,84 +463,110 @@ void CabMicIRAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (phaseArea.toFloat(), 8.0f);
 }
 
+void CabMicIRAudioProcessorEditor::layoutCards()
+{
+    const auto width = cardViewport.getWidth();
+    const auto count = static_cast<int> (std::count_if (cards.begin(), cards.end(),
+        [] (const auto& card) { return card != nullptr && card->isVisible(); }));
+    const auto addHeight = count < slotCount ? 34 : 0;
+    const auto total = count * (SlotCard::height + 3) + addHeight;
+    // Make room for the scroll bar only when the list does not fit.
+    const auto inner = total > cardViewport.getHeight() ? width - cardViewport.getScrollBarThickness() - 2 : width;
+
+    int y = 0;
+    for (auto& card : cards)
+        if (card != nullptr && card->isVisible())
+        {
+            card->setBounds (0, y, inner, SlotCard::height);
+            y += SlotCard::height + 3;
+        }
+    // Follows the last card, so it is where the next IR will appear.
+    addIRButton.setVisible (count < slotCount);
+    addIRButton.setBounds (0, y, inner, 34);
+    cardList.setSize (inner, juce::jmax (1, total));
+
+    for (int i = 0; i < SlotCard::knobCount; ++i)
+    {
+        const auto column = SlotCard::columnRange (inner, i);
+        auto& heading = columnHeadings[static_cast<std::size_t> (i)];
+        heading.setBounds (cardViewport.getX() + column.getStart(), cardViewport.getY() - 15, column.getLength(), 14);
+    }
+}
+
 void CabMicIRAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (12);
 
-    auto header = area.removeFromTop (34);
-    titleLabel.setBounds (header.removeFromLeft (190));
-    compareAButton.setBounds (header.removeFromLeft (34).reduced (0, 2));
-    header.removeFromLeft (4);
-    compareBButton.setBounds (header.removeFromLeft (34).reduced (0, 2));
-    header.removeFromLeft (10);
-    exportButton.setBounds (header.removeFromLeft (100).reduced (0, 2));
-    scaleBox.setBounds (header.removeFromRight (78).reduced (0, 3));
+    auto header = area.removeFromTop (50);
+    auto row = header.withSizeKeepingCentre (header.getWidth(), 32);
+    titleLabel.setBounds (row.removeFromLeft (190));
+    compareAButton.setBounds (row.removeFromLeft (34));
+    row.removeFromLeft (4);
+    compareBButton.setBounds (row.removeFromLeft (34));
+    row.removeFromLeft (10);
+    exportButton.setBounds (row.removeFromLeft (100));
+    scaleBox.setBounds (row.removeFromRight (78));
+    header.removeFromRight (78 + 18);
+    outputSlider.setBounds (header.removeFromRight (64));
+    outputLabel.setBounds (header.removeFromRight (48).withSizeKeepingCentre (48, 20));
     header.removeFromRight (16);
-    outputSlider.setBounds (header.removeFromRight (200));
-    outputLabel.setBounds (header.removeFromRight (52));
-    header.removeFromRight (10);
-    wetSlider.setBounds (header.removeFromRight (190));
-    wetLabel.setBounds (header.removeFromRight (32));
-    area.removeFromTop (10);
+    wetSlider.setBounds (header.removeFromRight (64));
+    wetLabel.setBounds (header.removeFromRight (30).withSizeKeepingCentre (30, 20));
+    area.removeFromTop (8);
 
-    auto footer = area.removeFromBottom (78);
-    area.removeFromBottom (10);
-    delayArea = footer.removeFromLeft (delayMoreButton.getToggleState()
-                                           ? juce::roundToInt (footer.getWidth() * 0.45f) : 200);
-    footer.removeFromLeft (10);
-    phaseArea = footer;
-    auto delayContent = delayArea.reduced (12, 8);
-    delayHeading.setBounds (delayContent.removeFromTop (20));
-    delayContent.removeFromTop (8);
-    auto delayRow = delayContent.removeFromTop (30);
-    alignButton.setBounds (delayRow.removeFromLeft (126).reduced (0, 2));
-    delayRow.removeFromLeft (6);
-    delayMoreButton.setBounds (delayRow.removeFromLeft (34).reduced (0, 2));
-    delayRow.removeFromLeft (10);
+    auto footer = area.removeFromBottom (96);
+    area.removeFromBottom (8);
+    phaseArea = footer.removeFromRight (juce::jlimit (300, 520, footer.getWidth() * 36 / 100));
+    footer.removeFromRight (10);
+    delayArea = footer;
+
+    auto content = delayArea.reduced (12, 7);
+    delayHeading.setBounds (content.removeFromTop (18));
+    content.removeFromTop (4);
+    auto switches = content.removeFromTop (28);
+    const auto third = (switches.getWidth() - 12) / 3;
+    distanceGainButton.setBounds (switches.removeFromLeft (third));
+    switches.removeFromLeft (6);
+    distanceDelayButton.setBounds (switches.removeFromLeft (third));
+    switches.removeFromLeft (6);
+    positionPanButton.setBounds (switches);
+    content.removeFromTop (6);
+    auto delayRow = content.removeFromTop (28);
+    alignButton.setBounds (delayRow.removeFromRight (third));
+    delayRow.removeFromRight (10);
     maximumDelayLabel.setBounds (delayRow.removeFromLeft (70));
     maximumDelaySlider.setBounds (delayRow);
-    auto phaseContent = phaseArea.reduced (12, 8);
-    phaseHeading.setBounds (phaseContent.removeFromTop (20));
-    phaseContent.removeFromTop (8);
-    phasePanel.setBounds (phaseContent.removeFromTop (30));
 
-    auto side = area.removeFromRight (juce::jlimit (380, 460, area.getWidth() * 3 / 10));
-    area.removeFromRight (12);
+    auto phaseContent = phaseArea.reduced (12, 7);
+    phaseHeading.setBounds (phaseContent.removeFromTop (18));
+    phaseContent.removeFromTop (3);
+    phasePanel.setBounds (phaseContent);
 
-    auto toolbar = area.removeFromTop (28);
+    auto side = area.removeFromRight (juce::jlimit (390, 460, area.getWidth() * 31 / 100));
+    area.removeFromRight (10);
+
+    // Left rail: what the field shows, then how the IRs are arranged on it.
+    auto rail = area.removeFromLeft (52);
+    area.removeFromLeft (6);
     for (auto* view : { &namesButton, &levelsButton, &graphButton })
     {
-        view->setBounds (toolbar.removeFromLeft (70).reduced (0, 2));
-        toolbar.removeFromLeft (4);
+        view->setBounds (rail.removeFromTop (48).withSizeKeepingCentre (50, 44));
     }
-    statusLabel.setBounds (toolbar);
+    rail.removeFromTop (18);
+    for (auto* action : { &randomizeButton, &evenlySpaceButton })
+        action->setBounds (rail.removeFromTop (48).withSizeKeepingCentre (50, 44));
+
+    statusLabel.setBounds (area.removeFromTop (18));
     if (responseGraph.isVisible())
     {
-        responseGraph.setBounds (area.removeFromBottom (juce::jlimit (140, 300, area.getHeight() * 28 / 100)));
+        responseGraph.setBounds (area.removeFromBottom (juce::jlimit (130, 300, area.getHeight() * 28 / 100)));
         area.removeFromBottom (6);
     }
     cabinetView.setBounds (area);
 
-    auto heading = side.removeFromTop (28);
-    evenlySpaceButton.setBounds (heading.removeFromRight (96).reduced (0, 2));
-    heading.removeFromRight (4);
-    randomizeButton.setBounds (heading.removeFromRight (64).reduced (0, 2));
-    slotHeading.setBounds (heading);
-    side.removeFromTop (4);
-    auto distance = side.removeFromTop (30);
-    distanceGainButton.setBounds (distance.removeFromLeft (distance.getWidth() / 2 - 3));
-    distance.removeFromLeft (6);
-    distanceDelayButton.setBounds (distance);
-    side.removeFromTop (6);
-
-    for (auto& card : cards)
-        if (card != nullptr && card->isVisible())
-        {
-            card->setBounds (side.removeFromTop (card->isExpanded() ? SlotCard::expandedHeight
-                                                                    : SlotCard::collapsedHeight));
-            side.removeFromTop (3);
-        }
-    // Follows the last card, so it is where the next IR will appear.
-    addIRButton.setBounds (side.removeFromTop (34));
+    slotHeading.setBounds (side.removeFromTop (20));
+    side.removeFromTop (17);   // column headings
+    cardViewport.setBounds (side);
+    layoutCards();
     saveUiState();
 }
